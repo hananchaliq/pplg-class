@@ -35,7 +35,7 @@ import {
   notifyPublicDataUpdated,
 } from "@/lib/use-public-data";
 import { MOTION_DURATION, MOTION_EASE } from "@/lib/motion-tokens";
-import { PageHeader } from "@/components/ui/page-header";
+import { SplitLineHeading } from "@/components/ui/motion-primitives";
 import { useEditorialToast } from "@/components/ui/editorial-toast";
 import { sanitizeSafeUrl } from "@/lib/url-safety";
 import type { StudentRow, WorkRow } from "@/lib/types";
@@ -94,18 +94,27 @@ function createProjectFallbackDataUri(work: {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500">
     <defs>
       <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#0E1417"/>
-        <stop offset="100%" stop-color="#162328"/>
+        <stop offset="0%" stop-color="#161614"/>
+        <stop offset="55%" stop-color="#222220"/>
+        <stop offset="100%" stop-color="#2E2E2B"/>
       </linearGradient>
     </defs>
     <rect width="800" height="500" fill="url(#bg)"/>
-    <rect x="44" y="44" width="712" height="412" rx="16" fill="#131E22" stroke="#27383E" stroke-width="2"/>
-    <rect x="76" y="84" width="180" height="30" rx="8" fill="#0F6B72" fill-opacity="0.28" stroke="#2EA3AB" stroke-opacity="0.6"/>
-    <text x="166" y="104" text-anchor="middle" font-family="Plus Jakarta Sans,system-ui,sans-serif" font-weight="600" font-size="13" fill="#4CC5CD">${safeTag}</text>
-    <text x="76" y="176" font-family="Newsreader,Georgia,serif" font-weight="700" font-size="34" fill="#EEF3F2">${safeTitle}</text>
-    <text x="76" y="214" font-family="JetBrains Mono,monospace" font-size="14" fill="#9BB0B6">${safeUrl}</text>
-    <line x1="76" y1="256" x2="724" y2="256" stroke="#27383E" stroke-width="1.5"/>
-    <text x="76" y="416" font-family="JetBrains Mono,monospace" font-size="13" fill="#9BB0B6">XII PPLG 1 — MAKN ENDE</text>
+    <rect x="28" y="24" width="744" height="452" rx="14" fill="#181816" stroke="#4A4843" stroke-width="2"/>
+    <rect x="28" y="24" width="744" height="42" rx="14" fill="#222220"/>
+    <circle cx="54" cy="45" r="6" fill="#A8A49B"/>
+    <circle cx="74" cy="45" r="6" fill="#7D7A72"/>
+    <circle cx="94" cy="45" r="6" fill="#D6D2C9"/>
+    <rect x="124" y="33" width="520" height="24" rx="6" fill="#161614"/>
+    <text x="140" y="49" font-family="Special Elite,monospace" font-size="13" fill="#C9C4B8">${safeUrl}</text>
+    <rect x="64" y="102" width="160" height="28" rx="6" fill="#5C5A54" fill-opacity="0.28" stroke="#A8A49B"/>
+    <text x="144" y="121" text-anchor="middle" font-family="Source Serif 4,serif" font-weight="bold" font-size="13" fill="#E8E5DC">${safeTag}</text>
+    <text x="64" y="176" font-family="Old Standard TT,Georgia,serif" font-weight="bold" font-size="30" fill="#F3F1EA">${safeTitle}</text>
+    <rect x="64" y="210" width="420" height="12" rx="6" fill="#3D3D3A"/>
+    <rect x="64" y="234" width="340" height="12" rx="6" fill="#2A2A28"/>
+    <rect x="64" y="280" width="210" height="130" rx="10" fill="#1C1C1A" stroke="#4A4843"/>
+    <rect x="294" y="280" width="210" height="130" rx="10" fill="#1C1C1A" stroke="#4A4843"/>
+    <rect x="524" y="280" width="210" height="130" rx="10" fill="#1C1C1A" stroke="#A8A49B" stroke-opacity="0.6"/>
   </svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
@@ -171,10 +180,10 @@ function TiltWorkCard({
   };
 
   const bannerTones = [
-    "from-[#121C20] to-[#1A2930]",
-    "from-[#102026] to-[#172B32]",
-    "from-[#132227] to-[#0E181C]",
-    "from-[#16252B] to-[#0F191D]",
+    "from-[#2A2A28] to-[#1A1A18]",
+    "from-[#3D3D3A] to-[#222220]",
+    "from-[#4A4843] to-[#2A2A28]",
+    "from-[#333330] to-[#1C1C1A]",
   ];
   const toneGrad = bannerTones[index % bannerTones.length]!;
   const lanyardCard = React.useMemo(
@@ -206,37 +215,40 @@ function TiltWorkCard({
       }}
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
-      className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-border bg-card shadow-2xs transition-[transform,border-color] duration-200 ease-out hover:border-primary/50"
+      className="editorial-card-lux group flex flex-col justify-between overflow-hidden rounded-2xl border border-border bg-card shadow-sm transition-[transform,border-color,box-shadow] duration-200 ease-out hover:border-foreground/50"
     >
       <div>
-        {/* Pratinjau Screenshot Otomatis dari Link Demo + Identitas Pembuat */}
+        {/* Pratinjau Screenshot Otomatis dari Link Demo (Gaya Vercel) + Kartu ID Siswa */}
         <div
+          data-cursor="LIHAT"
           onClick={() => {
             if (onPreviewImage) onPreviewImage(work, imgSrc);
           }}
-          className={`relative flex h-52 cursor-pointer flex-col justify-between overflow-hidden bg-gradient-to-br ${toneGrad} p-3.5 text-[#EEF3F2]`}
+          className={`relative flex h-52 cursor-pointer flex-col justify-between overflow-hidden bg-gradient-to-br ${toneGrad} p-3.5 text-[#F3F1EA]`}
         >
+          {/* Bingkai Browser Mini & Auto-Screenshot */}
           <img
             src={imgSrc}
             alt={`Pratinjau ${work.title}`}
             referrerPolicy="no-referrer"
             loading="lazy"
             onError={handleImgError}
-            className="public-film-photo pointer-events-none absolute inset-0 size-full object-cover object-top opacity-92 transition-transform duration-300 group-hover:scale-[1.03]"
+            className="public-film-photo pointer-events-none absolute inset-0 size-full object-cover object-top opacity-90 transition-transform duration-500 group-hover:scale-105"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0E1417]/82 via-[#0E1417]/18 to-[#0E1417]/45"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#2D241C]/82 via-[#2D241C]/20 to-[#2D241C]/48"
           />
 
           <div className="relative z-10 flex items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-1.5 rounded-md border border-white/15 bg-[#0E1417]/75 px-2 py-1 font-mono text-[10px] font-medium text-[#EEF3F2]">
-              <span className="size-1.5 rounded-full bg-[#2EA3AB]" />
+            <div className="flex items-center gap-1.5 rounded-md border border-[#EFE5CE]/30 bg-[#2D241C]/68 px-2 py-1 font-mono text-[10px] font-semibold text-[#EFE5CE] backdrop-blur-xs">
+              <span className="size-2 rounded-full bg-[#D8C7A6]" />
               <span className="max-w-[115px] truncate">{hostnameLabel}</span>
             </div>
 
-            <div className="flex items-center gap-2 rounded-full border border-white/15 bg-[#0E1417]/75 py-1 pr-3 pl-1">
-              <div className="relative size-7 shrink-0 overflow-hidden rounded-full border border-[#2EA3AB]/60 bg-[#162024]">
+            {/* Mini Badge Kartu ID Siswa */}
+            <div className="flex items-center gap-2 rounded-full border border-[#EFE5CE]/30 bg-[#2D241C]/68 py-1 pr-3 pl-1 backdrop-blur-xs">
+              <div className="relative size-7 shrink-0 overflow-hidden rounded-full border border-[#D8C7A6] bg-[#3B3025]">
                 {lanyardCard?.image ? (
                   <img
                     src={lanyardCard.image}
@@ -559,34 +571,71 @@ export function KaryaClient({
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
-      <PageHeader
-        context={`Etalase Proyek Akhir — ${works.length} karya, ${topNodes.length} keahlian`}
-        title="Karya Siswa & Peta Keahlian"
-        description="Koleksi aplikasi web, mobile, UI/UX, dan gim karya siswa MAKN Ende beserta peta jaringan kompetensi kelas."
-        aside={
-          <button
+      {/* Header Karya & Skill Map — High-Contrast Bento Header */}
+      <div className="grid grid-cols-1 gap-5 border-b border-border pb-6 lg:grid-cols-12 lg:items-end">
+        <div className="lg:col-span-7">
+          <p className="font-mono text-xs uppercase tracking-[0.22em] text-muted-foreground">
+            ETALASE PROJEK AKHIR · XII PPLG 1 · MAKN ENDE
+          </p>
+          <SplitLineHeading
+            as="h1"
+            className="mt-1.5 font-serif text-3xl font-bold tracking-tight text-foreground sm:text-4xl lg:text-[2.65rem] [text-wrap:balance]"
+          >
+            Karya Siswa &amp; Skill Map.
+          </SplitLineHeading>
+          <p className="mt-2 max-w-xl text-xs leading-relaxed text-muted-foreground sm:text-sm">
+            Koleksi proyek aplikasi web, mobile, UI/UX, dan gim karya siswa MAKN
+            Ende beserta jaringan pemetaan keahlian satu angkatan.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end lg:col-span-5">
+          <div className="flex items-center gap-3 rounded-2xl border border-[#2A2926] bg-[#141413] px-4 py-2.5 text-[#F3F1EA]">
+            <div>
+              <p className="font-mono text-lg font-bold tabular-nums leading-none">
+                {works.length}
+              </p>
+              <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-[#A8A49B]">
+                Proyek
+              </p>
+            </div>
+            <div className="h-6 w-px bg-white/15" />
+            <div>
+              <p className="font-mono text-lg font-bold tabular-nums leading-none">
+                {topNodes.length}
+              </p>
+              <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-[#A8A49B]">
+                Keahlian
+              </p>
+            </div>
+          </div>
+
+          <motion.button
             type="button"
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.98 }}
             onClick={() => {
               setModalOpen(true);
               setFeedback(null);
             }}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-2xs transition-opacity hover:opacity-90 whitespace-nowrap"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#141413] px-4 py-2 text-xs font-semibold text-[#F3F1EA] shadow-sm hover:opacity-90 whitespace-nowrap shrink-0 sm:w-auto dark:bg-[#F3F1EA] dark:text-[#141413]"
           >
-            <PlusCircle className="size-4" aria-hidden="true" />
+            <PlusCircle className="size-4" />
             <span>Daftarkan Karya</span>
-          </button>
-        }
-      />
+          </motion.button>
+        </div>
+      </div>
 
-      {/* EKOSISTEM SKILL MAP INTERAKTIF */}
+      {/* EKOSISTEM SKILL MAP INTERAKTIF & ANIMATIF */}
       <section
         aria-labelledby="skill-map-heading"
-        className="mt-6 overflow-hidden rounded-2xl border border-border bg-card shadow-2xs"
+        className="mt-8 overflow-hidden rounded-3xl border border-border bg-card shadow-md"
       >
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border bg-secondary/45 px-5 py-4 sm:px-6">
+        {/* Top Bar Skill Map + Switcher Mode Visual */}
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border bg-muted/40 px-6 py-4">
           <div>
-            <div className="flex items-center gap-2 font-mono text-xs font-medium text-primary">
-              <Sparkles className="size-3.5" aria-hidden="true" />
+            <div className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <Sparkles className="size-3.5" />
               <span>Jaringan Talenta Kelas</span>
             </div>
             <h2
@@ -613,26 +662,23 @@ export function KaryaClient({
                 <motion.span
                   layoutId="karya-mode-pill"
                   transition={MOTION_EASE.springNav}
-                  className="absolute inset-0 rounded-lg border border-primary/40 bg-card shadow-2xs"
+                  className="absolute inset-0 rounded-lg bg-primary shadow-2xs"
                   aria-hidden="true"
                 />
               )}
-              <span
-                className={`relative z-10 inline-flex items-center gap-1.5 ${
-                  visualMode === "constellation" ? "text-primary" : ""
-                }`}
-              >
-                <Network className="size-3.5" aria-hidden="true" />
+              <span className="relative z-10 inline-flex items-center gap-1.5">
+                <Network className="size-3.5" />
                 <span>Konstelasi</span>
               </span>
             </motion.button>
             <motion.button
-              whileTap={{ scale: 0.96 }}
+              whileHover={{ y: -1 }}
+              whileTap={{ scale: 0.95 }}
               type="button"
               onClick={() => setVisualMode("radar")}
               className={`relative inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${
                 visualMode === "radar"
-                  ? "text-primary"
+                  ? "text-primary-foreground"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -640,12 +686,12 @@ export function KaryaClient({
                 <motion.span
                   layoutId="karya-mode-pill"
                   transition={MOTION_EASE.springNav}
-                  className="absolute inset-0 rounded-lg border border-primary/40 bg-card shadow-2xs"
+                  className="absolute inset-0 rounded-lg bg-primary shadow-2xs"
                   aria-hidden="true"
                 />
               )}
               <span className="relative z-10 inline-flex items-center gap-1.5">
-                <Radar className="size-3.5" aria-hidden="true" />
+                <Radar className="size-3.5" />
                 <span>Radar</span>
               </span>
             </motion.button>
@@ -742,9 +788,9 @@ export function KaryaClient({
 
               {/* Bar Distribusi Top 6 Keahlian Kelas */}
               <div className="mt-5 space-y-2.5">
-                <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                  <Layers className="size-3.5 text-primary" aria-hidden="true" />
-                  <span>Spektrum keahlian terpopuler</span>
+                <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  <Layers className="size-3.5 text-foreground" />
+                  <span>Spektrum Keahlian Terpopuler</span>
                 </p>
                 {topNodes.slice(0, 6).map((node, idx) => {
                   const pct = Math.max(
@@ -838,58 +884,94 @@ export function KaryaClient({
             </div>
           </div>
 
-          {/* Kolom Kanan: Kanvas Interaktif Konstelasi / Radar Spektrum (60-30-10 Slate + Kelimutu Teal) */}
-          <div className="relative flex flex-col justify-between bg-[#0E1417] p-4 sm:p-6 lg:col-span-7">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#9BB0B6]">
-              <span className="font-mono font-medium text-[#2EA3AB]">
+          {/* Kolom Kanan: Kanvas Interaktif Hidup (Konstelasi Orbit / Radar Spektrum) */}
+          <div className="relative flex flex-col justify-between bg-[#161614] p-4 sm:p-6 lg:col-span-7">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#C9C4B8]">
+              <span className="font-mono">
                 {visualMode === "constellation"
-                  ? "Peta Konstelasi Keahlian"
-                  : "Radar Spektrum Kompetensi"}
+                  ? "MODE: JARINGAN KONSTELASI ORBIT AKTIF"
+                  : "MODE: RADAR SPEKTRUM KOMPETENSI KELAS"}
               </span>
               <span>
                 {selectedSkill
-                  ? `Filter aktif: ${selectedSkill} (klik lagi untuk reset)`
+                  ? `Filter Aktif: ${selectedSkill} (Klik lagi untuk reset)`
                   : "Klik simpul untuk memfilter karya"}
               </span>
             </div>
 
-            <div className="relative my-auto overflow-hidden rounded-xl border border-[#27383E] bg-[#0A1013] p-2">
+            <div className="relative my-auto overflow-hidden rounded-xl border border-[#353430] bg-[#121211] p-2 shadow-inner">
               {visualMode === "constellation" ? (
                 <svg
                   role="img"
-                  aria-label="Diagram Konstelasi Keahlian Siswa XII PPLG 1"
+                  aria-label="Diagram Konstelasi Hidup Keahlian Siswa XII PPLG 1"
                   viewBox="0 0 680 400"
                   className="h-auto w-full select-none"
                 >
                   <defs>
                     <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
-                      <stop offset="0%" stopColor="#2EA3AB" stopOpacity="0.22" />
-                      <stop offset="60%" stopColor="#0F6B72" stopOpacity="0.08" />
-                      <stop offset="100%" stopColor="#0A1013" stopOpacity="0" />
+                      <stop offset="0%" stopColor="#6E6B64" stopOpacity="0.45" />
+                      <stop offset="60%" stopColor="#3D3D3A" stopOpacity="0.2" />
+                      <stop offset="100%" stopColor="#121211" stopOpacity="0" />
+                    </radialGradient>
+                    <radialGradient id="nodeGlowWarm" cx="50%" cy="50%" r="50%">
+                      <stop offset="0%" stopColor="#E8E5DC" stopOpacity="0.65" />
+                      <stop offset="100%" stopColor="#5C5A54" stopOpacity="0" />
                     </radialGradient>
                   </defs>
 
+                  {/* Grid Latar & Lingkaran Orbit Berputar Halus */}
                   <circle cx={340} cy={200} r={175} fill="url(#coreGlow)" />
-                  <circle
+
+                  <motion.circle
                     cx={340}
                     cy={200}
                     r={110}
                     fill="none"
-                    stroke="#1E2C32"
+                    stroke="#353430"
                     strokeWidth={1}
                     strokeDasharray="6 6"
+                    animate={{ rotate: 360 }}
+                    transition={{
+                      duration: 48,
+                      repeat: Infinity,
+                      ease: "linear",
+                    }}
+                    style={{ transformOrigin: "340px 200px" }}
                   />
-                  <circle
+                  <motion.circle
                     cx={340}
                     cy={200}
                     r={155}
                     fill="none"
-                    stroke="#27383E"
+                    stroke="#45443F"
                     strokeWidth={1}
                     strokeDasharray="4 8"
+                    animate={{ rotate: -360 }}
+                    transition={{
+                      duration: 64,
+                      repeat: Infinity,
+                      ease: "linear",
+                    }}
+                    style={{ transformOrigin: "340px 200px" }}
                   />
 
-                  {/* Garis Jaringan Antar-Simpul */}
+                  {/* Gelombang Sonar Denyut dari Pusat */}
+                  <motion.circle
+                    cx={340}
+                    cy={200}
+                    fill="none"
+                    stroke="#A8A49B"
+                    strokeWidth={1.5}
+                    initial={{ r: 44, opacity: 0.6 }}
+                    animate={{ r: 175, opacity: 0 }}
+                    transition={{
+                      duration: 3.4,
+                      repeat: Infinity,
+                      ease: "easeOut",
+                    }}
+                  />
+
+                  {/* Garis Jaringan Antar-Simpul Tetangga */}
                   {topNodes.map((node, idx, arr) => {
                     const nextIdx = (idx + 1) % arr.length;
                     const angle1 = (idx / arr.length) * Math.PI * 2 - Math.PI / 2;
@@ -906,14 +988,14 @@ export function KaryaClient({
                         y1={200 + Math.sin(angle1) * ry}
                         x2={340 + Math.cos(angle2) * rx2}
                         y2={200 + Math.sin(angle2) * ry2}
-                        stroke="#27383E"
-                        strokeOpacity={0.7}
+                        stroke="#6E6B64"
+                        strokeOpacity={0.32}
                         strokeWidth={1}
                       />
                     );
                   })}
 
-                  {/* Garis Penghubung Pusat ke Tiap Skill */}
+                  {/* Garis Penghubung + Partikel Data Mengalir dari Pusat ke Tiap Skill */}
                   {topNodes.map((node, idx, arr) => {
                     const angle = (idx / arr.length) * Math.PI * 2 - Math.PI / 2;
                     const rx = idx % 2 === 0 ? 228 : 192;
@@ -924,20 +1006,37 @@ export function KaryaClient({
                     const isSelected = selectedSkill === node.skill;
 
                     return (
-                      <line
-                        key={`link-${node.skill}`}
-                        x1={340}
-                        y1={200}
-                        x2={cx}
-                        y2={cy}
-                        stroke={
-                          isSelected || isFocused ? "#2EA3AB" : "#2F434A"
-                        }
-                        strokeWidth={isSelected || isFocused ? 2.4 : 1.2}
-                        strokeDasharray={
-                          isSelected || isFocused ? "none" : "5 5"
-                        }
-                      />
+                      <g key={`link-${node.skill}`}>
+                        <line
+                          x1={340}
+                          y1={200}
+                          x2={cx}
+                          y2={cy}
+                          stroke={
+                            isSelected || isFocused ? "#E8E5DC" : "#5C5A54"
+                          }
+                          strokeWidth={isSelected || isFocused ? 2.6 : 1.3}
+                          strokeDasharray={
+                            isSelected || isFocused ? "none" : "5 5"
+                          }
+                        />
+                        {/* Partikel Energi Berjalan di Sepanjang Jalur */}
+                        <motion.circle
+                          r={isSelected || isFocused ? 4.5 : 3}
+                          fill={isSelected || isFocused ? "#F3F1EA" : "#A8A49B"}
+                          animate={{
+                            cx: [340, cx, 340],
+                            cy: [200, cy, 200],
+                            opacity: [0.2, 1, 0.2],
+                          }}
+                          transition={{
+                            duration: 2.8 + (idx % 4) * 0.45,
+                            repeat: Infinity,
+                            ease: "easeInOut",
+                            delay: idx * 0.22,
+                          }}
+                        />
+                      </g>
                     );
                   })}
 
@@ -949,19 +1048,33 @@ export function KaryaClient({
                     }}
                     className="cursor-pointer"
                   >
+                    <motion.circle
+                      cx={340}
+                      cy={200}
+                      r={52}
+                      fill="#5C5A54"
+                      fillOpacity={0.28}
+                      animate={{ scale: [1, 1.12, 1] }}
+                      transition={{
+                        duration: 2.6,
+                        repeat: Infinity,
+                        ease: "easeInOut",
+                      }}
+                      style={{ transformOrigin: "340px 200px" }}
+                    />
                     <circle
                       cx={340}
                       cy={200}
                       r={44}
-                      fill="#162024"
-                      stroke="#2EA3AB"
-                      strokeWidth={2}
+                      fill="#222220"
+                      stroke="#E8E5DC"
+                      strokeWidth={2.5}
                     />
                     <text
                       x={340}
                       y={195}
                       textAnchor="middle"
-                      className="fill-[#EEF3F2] font-serif text-[14px] font-bold"
+                      className="fill-[#F3F1EA] font-serif text-[14px] font-bold"
                     >
                       XII PPLG 1
                     </text>
@@ -969,13 +1082,13 @@ export function KaryaClient({
                       x={340}
                       y={212}
                       textAnchor="middle"
-                      className="fill-[#9BB0B6] font-mono text-[10px] font-semibold"
+                      className="fill-[#C9C4B8] font-mono text-[10px] font-semibold"
                     >
                       {works.length} Karya · {students.length} Siswa
                     </text>
                   </g>
 
-                  {/* Simpul-Simpul Skill */}
+                  {/* Simpul-Simpul Skill dengan Animasi Denyut & Hover */}
                   {topNodes.map((node, idx, arr) => {
                     const angle = (idx / arr.length) * Math.PI * 2 - Math.PI / 2;
                     const rx = idx % 2 === 0 ? 228 : 192;
@@ -985,6 +1098,14 @@ export function KaryaClient({
                     const r = Math.min(36, 22 + node.totalWeight * 1.4);
                     const isSelected = selectedSkill === node.skill;
                     const isFocused = focusedSkillName === node.skill;
+                    const palette = [
+                      "#3D3D3A",
+                      "#4A4843",
+                      "#2A2A28",
+                      "#5C5A54",
+                      "#333330",
+                    ];
+                    const baseColor = palette[idx % palette.length]!;
 
                     return (
                       <g
@@ -997,30 +1118,42 @@ export function KaryaClient({
                         }}
                         className="cursor-pointer"
                       >
-                        {(isSelected || isFocused) && (
-                          <circle
-                            cx={cx}
-                            cy={cy}
-                            r={r + 7}
-                            fill="#2EA3AB"
-                            fillOpacity={0.2}
-                          />
-                        )}
+                        {/* Halo Berdenyut */}
+                        <motion.circle
+                          cx={cx}
+                          cy={cy}
+                          r={r + 8}
+                          fill={
+                            isSelected || isFocused
+                              ? "url(#nodeGlowWarm)"
+                              : baseColor
+                          }
+                          fillOpacity={isSelected || isFocused ? 0.55 : 0.22}
+                          animate={{
+                            scale: isSelected || isFocused ? [1, 1.24, 1] : [1, 1.08, 1],
+                          }}
+                          transition={{
+                            duration: 2.2 + (idx % 3) * 0.4,
+                            repeat: Infinity,
+                            ease: "easeInOut",
+                          }}
+                          style={{ transformOrigin: `${cx}px ${cy}px` }}
+                        />
 
                         <circle
                           cx={cx}
                           cy={cy}
                           r={r}
-                          fill={isSelected ? "#0F6B72" : "#162024"}
-                          stroke={isSelected || isFocused ? "#4CC5CD" : "#2F434A"}
-                          strokeWidth={isSelected || isFocused ? 2.5 : 1.5}
+                          fill={isSelected ? "#5C5A54" : baseColor}
+                          stroke={isSelected || isFocused ? "#F3F1EA" : "#A8A49B"}
+                          strokeWidth={isSelected || isFocused ? 3 : 1.5}
                         />
 
                         <text
                           x={cx}
                           y={cy - 3}
                           textAnchor="middle"
-                          className="fill-[#EEF3F2] font-sans text-[11px] font-semibold"
+                          className="fill-[#F3F1EA] font-sans text-[11px] font-bold"
                         >
                           {node.skill}
                         </text>
@@ -1028,7 +1161,7 @@ export function KaryaClient({
                           x={cx}
                           y={cy + 11}
                           textAnchor="middle"
-                          className="fill-[#9BB0B6] font-mono text-[9px] font-medium"
+                          className="fill-[#C9C4B8] font-mono text-[9px] font-semibold"
                         >
                           {node.studentCount}S · {node.workCount}K
                         </text>
@@ -1044,6 +1177,7 @@ export function KaryaClient({
                   viewBox="0 0 680 400"
                   className="h-auto w-full select-none"
                 >
+                  {/* Jaring Radar Konsentris */}
                   {[35, 70, 105, 140].map((radius) => (
                     <circle
                       key={radius}
@@ -1051,12 +1185,13 @@ export function KaryaClient({
                       cy={195}
                       r={radius}
                       fill="none"
-                      stroke="#1E2C32"
+                      stroke="#353430"
                       strokeWidth={1}
                       strokeDasharray="4 4"
                     />
                   ))}
 
+                  {/* Sumbu Radar */}
                   {radarNodes.map((node, i, arr) => {
                     const angle = (i / arr.length) * Math.PI * 2 - Math.PI / 2;
                     const x2 = 340 + Math.cos(angle) * 145;
@@ -1082,15 +1217,15 @@ export function KaryaClient({
                           y1={195}
                           x2={x2}
                           y2={y2}
-                          stroke={isFocused ? "#4CC5CD" : "#27383E"}
+                          stroke={isFocused ? "#E8E5DC" : "#4A4843"}
                           strokeWidth={isFocused ? 2 : 1}
                         />
                         <text
                           x={lx}
                           y={ly}
                           textAnchor="middle"
-                          className={`font-sans text-[11px] font-semibold ${
-                            isFocused ? "fill-[#EEF3F2]" : "fill-[#9BB0B6]"
+                          className={`font-sans text-[11px] font-bold ${
+                            isFocused ? "fill-[#F3F1EA]" : "fill-[#C9C4B8]"
                           }`}
                         >
                           {node.skill} ({node.workCount})
@@ -1099,14 +1234,20 @@ export function KaryaClient({
                     );
                   })}
 
-                  <polygon
+                  {/* Poligon Spektrum Terisi */}
+                  <motion.polygon
                     points={radarPolygonPoints}
-                    fill="#2EA3AB"
-                    fillOpacity={0.24}
-                    stroke="#2EA3AB"
-                    strokeWidth={2.2}
+                    fill="#7D7A72"
+                    fillOpacity={0.3}
+                    stroke="#E8E5DC"
+                    strokeWidth={2.5}
+                    initial={{ scale: 0.2, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ duration: 0.55, ease: "easeOut" }}
+                    style={{ transformOrigin: "340px 195px" }}
                   />
 
+                  {/* Titik Simpul Radar */}
                   {radarNodes.map((node, i, arr) => {
                     const angle = (i / arr.length) * Math.PI * 2 - Math.PI / 2;
                     const ratio = Math.max(0.28, node.totalWeight / maxWeight);
@@ -1118,9 +1259,9 @@ export function KaryaClient({
                         key={`pt-${node.skill}`}
                         cx={x}
                         cy={y}
-                        r={5.5}
-                        fill="#4CC5CD"
-                        stroke="#0A1013"
+                        r={6}
+                        fill="#E8E5DC"
+                        stroke="#161614"
                         strokeWidth={2}
                       />
                     );
@@ -1129,12 +1270,12 @@ export function KaryaClient({
               )}
             </div>
 
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#9BB0B6]">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#C9C4B8]">
               <span>
-                Ukuran simpul mengikuti jumlah siswa &amp; karya pada bidang tersebut
+                ● Ukuran simpul mengikuti jumlah siswa &amp; karya di bidang tersebut
               </span>
-              <span className="font-mono text-[#EEF3F2]">
-                S = Siswa · K = Karya
+              <span className="font-mono text-[#E8E5DC]">
+                S = Siswa Penggiat · K = Karya Terdaftar
               </span>
             </div>
           </div>
@@ -1211,7 +1352,7 @@ export function KaryaClient({
             aria-modal="true"
             aria-label={`Pratinjau Karya ${previewWork.work.title}`}
             onClick={() => setPreviewWork(null)}
-            className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/65 p-0 backdrop-blur-[2px] sm:items-center sm:p-6"
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#141413]/85 p-0 sm:p-6 backdrop-blur-xs"
           >
             <motion.div
               onClick={(e) => e.stopPropagation()}
@@ -1309,7 +1450,7 @@ export function KaryaClient({
             role="dialog"
             aria-modal="true"
             aria-labelledby="work-modal-title"
-            className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#141413]/75 p-0 backdrop-blur-xs sm:p-4"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 20 }}

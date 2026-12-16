@@ -138,21 +138,21 @@ function buildPolaroidCanvasTexture(
   canvas.height = h;
   const ctx = canvas.getContext("2d")!;
 
-  // Kertas Polaroid archival matte bersih selaras palet 60-30-10
-  ctx.fillStyle = "#F7F8F6";
+  // Kertas Polaroid matte kecreaman hangat (tidak silau, nyaman dibaca lama)
+  ctx.fillStyle = "#EFE7D4";
   ctx.fillRect(0, 0, w, h);
 
   // Serat halus kertas cetak foto matte
-  for (let i = 0; i < 360; i++) {
+  for (let i = 0; i < 480; i++) {
     const px = (i * 173 + 29) % w;
     const py = (i * 251 + 61) % h;
     ctx.fillStyle =
-      i % 3 === 0 ? "rgba(18, 25, 28, 0.035)" : "rgba(15, 107, 114, 0.025)";
+      i % 3 === 0 ? "rgba(92, 76, 60, 0.05)" : "rgba(38, 30, 22, 0.025)";
     ctx.fillRect(px, py, 2, 1);
   }
 
   // Bingkai luar kertas cetak
-  ctx.strokeStyle = "#D4DCD8";
+  ctx.strokeStyle = "#C8B898";
   ctx.lineWidth = 4;
   ctx.strokeRect(2, 2, w - 4, h - 4);
 
@@ -203,26 +203,26 @@ function buildPolaroidCanvasTexture(
       photoX + photoW,
       photoY + photoH
     );
-    grad.addColorStop(0, "#122126");
-    grad.addColorStop(1, "#0B1316");
+    grad.addColorStop(0, "#3D3124");
+    grad.addColorStop(1, "#261F18");
     ctx.fillStyle = grad;
     ctx.fillRect(photoX, photoY, photoW, photoH);
 
-    ctx.strokeStyle = "rgba(46, 163, 171, 0.45)";
+    ctx.strokeStyle = "rgba(239, 229, 206, 0.35)";
     ctx.lineWidth = 2;
     ctx.strokeRect(photoX + 20, photoY + 20, photoW - 40, photoH - 40);
 
-    ctx.fillStyle = "#EEF3F2";
+    ctx.fillStyle = "#EFE5CE";
     ctx.textAlign = "center";
-    ctx.font = 'bold 42px "Newsreader", Georgia, serif';
+    ctx.font = 'bold 42px "Old Standard TT", Georgia, serif';
     ctx.fillText("UNO · XII PPLG 1", w / 2, photoY + photoH / 2 - 12);
-    ctx.fillStyle = "#4CC5CD";
-    ctx.font = '18px "JetBrains Mono", monospace';
+    ctx.fillStyle = "#D4C29E";
+    ctx.font = '18px "Special Elite", "Courier New", monospace';
     ctx.fillText("MAKN ENDE · 2024 — 2027", w / 2, photoY + photoH / 2 + 28);
   }
   ctx.restore();
 
-  ctx.strokeStyle = "#B8C7C4";
+  ctx.strokeStyle = "#A99776";
   ctx.lineWidth = 2;
   ctx.strokeRect(photoX, photoY, photoW, photoH);
 
@@ -234,15 +234,15 @@ function buildPolaroidCanvasTexture(
   const frameCode = `FRAME #${String(seqIndex + 1).padStart(2, "0")}`;
 
   ctx.textAlign = "center";
-  ctx.fillStyle = "#12191C";
-  ctx.font = 'bold 26px "Newsreader", Georgia, serif';
+  ctx.fillStyle = "#1A140F";
+  ctx.font = 'bold 26px "Old Standard TT", Georgia, serif';
   const capLines = wrapCanvasText(ctx, caption, photoW - 12, 2);
   capLines.forEach((ln, idx) => {
     ctx.fillText(ln, w / 2, 622 + idx * 34);
   });
 
-  ctx.fillStyle = "#0F6B72";
-  ctx.font = '16px "JetBrains Mono", monospace';
+  ctx.fillStyle = "#4B3E31";
+  ctx.font = '16px "Special Elite", "Courier New", monospace';
   ctx.fillText(`${frameCode} · ${phaseLabel} · ${takenAt}`, w / 2, h - 36);
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -590,7 +590,7 @@ export function PolaroidCamera3D({ moments }: PolaroidCamera3DProps) {
 
   const [activeIdx, setActiveIdx] = React.useState(0);
   const [stagePhaseLabel, setStagePhaseLabel] = React.useState(
-    "Menyiapkan kamera Polaroid 3D…"
+    "Mengokang lensa 35mm..."
   );
   const [webglUnavailable, setWebglUnavailable] = React.useState(false);
   const [cssCameraTilt, setCssCameraTilt] = React.useState<{
@@ -598,17 +598,9 @@ export function PolaroidCamera3D({ moments }: PolaroidCamera3DProps) {
     ry: number;
   }>({ rx: 0, ry: 0 });
   const [isFlashPulse, setIsFlashPulse] = React.useState(false);
-  const orbitRef = React.useRef({
-    dragging: false,
-    startX: 0,
-    startY: 0,
-    moved: false,
-    targetYaw: 0,
-    currentYaw: 0,
-  });
 
   const is2DFallback =
-    tier === "simple" || (!webglSupported && reducedMotion) || webglUnavailable;
+    tier === "simple" || (reducedMotion && !webglSupported) || webglUnavailable;
 
   // Fallback siklus otomatis bila dalam mode Simple / CSS 3D Fallback
   React.useEffect(() => {
@@ -693,11 +685,11 @@ export function PolaroidCamera3D({ moments }: PolaroidCamera3DProps) {
     scene.environment = envTexture;
     pmremGenerator.dispose();
 
-    // Tata cahaya studio Kelimutu 60-30-10: daylight key + mineral fill + Kelimutu Teal rim
-    const hemiLight = new THREE.HemisphereLight(0xedf4f4, 0x162024, 1.02);
+    // Tata cahaya studio monokrom-hangat seimbang (tanpa glare berlebih)
+    const hemiLight = new THREE.HemisphereLight(0xf5ecd8, 0x463a2e, 0.96);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xf9fbfa, 1.48);
+    const keyLight = new THREE.DirectionalLight(0xfff3dd, 1.38);
     keyLight.position.set(4.2, 5.4, 3.6);
     if (!isSoftwareGl) {
       keyLight.castShadow = true;
@@ -707,11 +699,11 @@ export function PolaroidCamera3D({ moments }: PolaroidCamera3DProps) {
     }
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x38b2ba, 0.92);
+    const rimLight = new THREE.DirectionalLight(0xe2d4b7, 0.78);
     rimLight.position.set(-4.2, 2.8, -3.5);
     scene.add(rimLight);
 
-    const flashLight = new THREE.PointLight(0xeef9fa, 0, 12, 1.6);
+    const flashLight = new THREE.PointLight(0xfff1cf, 0, 12, 1.6);
     flashLight.position.set(-0.62, 1.32, 0.8);
     scene.add(flashLight);
 
@@ -1014,36 +1006,11 @@ export function PolaroidCamera3D({ moments }: PolaroidCamera3DProps) {
     // Sedikit jeda tenang sebelum repeat
     masterTl.to({}, { duration: 0.25 }, 7.45);
 
-    if (reducedMotion) {
-      masterTl.pause(5.2);
-      reportPhase("Mode 3D statis (Reduced Motion) — klik Cetak Foto Lain");
-    }
-
     skipCycleFnRef.current = () => {
       if (isDisposed) return;
       advanceToNextPhoto();
-      if (reducedMotion) {
-        masterTl.pause(5.2);
-      } else {
-        masterTl.restart(false);
-      }
+      masterTl.restart(false);
     };
-
-    const onContextLost = (e: Event) => {
-      e.preventDefault();
-      isLoopRunning = false;
-      masterTl.pause();
-      cancelAnimationFrame(rafId);
-    };
-    const onContextRestored = () => {
-      if (!reducedMotion) masterTl.resume();
-      syncPlaybackState();
-    };
-    renderer.domElement.addEventListener("webglcontextlost", onContextLost);
-    renderer.domElement.addEventListener(
-      "webglcontextrestored",
-      onContextRestored
-    );
 
     let isInViewport = true;
     let isLoopRunning = false;
@@ -1184,16 +1151,9 @@ export function PolaroidCamera3D({ moments }: PolaroidCamera3DProps) {
           7.0,
           dt
         );
-        orbitRef.current.currentYaw = THREE.MathUtils.damp(
-          orbitRef.current.currentYaw,
-          orbitRef.current.dragging ? orbitRef.current.targetYaw : 0,
-          orbitRef.current.dragging ? 12 : 4.5,
-          dt
-        );
         cameraRig.rotation.y = THREE.MathUtils.damp(
           cameraRig.rotation.y,
           -0.2 +
-            orbitRef.current.currentYaw +
             Math.sin(elapsed * 0.85) * 0.04 * swayDamp -
             animState.camStepBack * 0.16 +
             px * 0.18 * swayDamp,
@@ -1349,11 +1309,6 @@ export function PolaroidCamera3D({ moments }: PolaroidCamera3DProps) {
       isLoopRunning = false;
       skipCycleFnRef.current = null;
       document.removeEventListener("visibilitychange", onVisibilityChange);
-      renderer.domElement.removeEventListener("webglcontextlost", onContextLost);
-      renderer.domElement.removeEventListener(
-        "webglcontextrestored",
-        onContextRestored
-      );
       viewportObserver.disconnect();
       masterTl.kill();
       window.clearTimeout(rafId);
@@ -1368,7 +1323,7 @@ export function PolaroidCamera3D({ moments }: PolaroidCamera3DProps) {
         container.removeChild(renderer.domElement);
       }
     };
-  }, [is2DFallback, tier, reducedMotion]);
+  }, [is2DFallback, tier]);
 
   React.useEffect(() => {
     if (!is2DFallback) {
@@ -1418,27 +1373,8 @@ export function PolaroidCamera3D({ moments }: PolaroidCamera3DProps) {
 
   return (
     <div
-      onPointerDown={(e) => {
-        if (is2DFallback) return;
-        orbitRef.current.dragging = true;
-        orbitRef.current.moved = false;
-        orbitRef.current.startX = e.clientX;
-        orbitRef.current.startY = e.clientY;
-      }}
       onPointerMove={(e) => {
         handlePointerMove(e);
-        if (!is2DFallback && orbitRef.current.dragging) {
-          const dx = e.clientX - orbitRef.current.startX;
-          const dy = e.clientY - orbitRef.current.startY;
-          if (Math.hypot(dx, dy) > 8) {
-            orbitRef.current.moved = true;
-          }
-          orbitRef.current.targetYaw = THREE.MathUtils.clamp(
-            dx * 0.0085,
-            -0.85,
-            0.85
-          );
-        }
         if (is2DFallback && tier === "hd") {
           const rect = e.currentTarget.getBoundingClientRect();
           const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -1446,19 +1382,7 @@ export function PolaroidCamera3D({ moments }: PolaroidCamera3DProps) {
           setCssCameraTilt({ rx: -ny * 6, ry: nx * 8 });
         }
       }}
-      onPointerUp={() => {
-        if (!is2DFallback && orbitRef.current.dragging) {
-          const wasClick = !orbitRef.current.moved;
-          orbitRef.current.dragging = false;
-          orbitRef.current.targetYaw = 0;
-          if (wasClick) {
-            handleNextPhoto();
-          }
-        }
-      }}
       onPointerLeave={() => {
-        orbitRef.current.dragging = false;
-        orbitRef.current.targetYaw = 0;
         handlePointerLeave();
         setCssCameraTilt({ rx: 0, ry: 0 });
       }}
@@ -1639,14 +1563,14 @@ export function PolaroidCamera3D({ moments }: PolaroidCamera3DProps) {
         />
       )}
 
-      <div className="relative z-10 mt-2 flex flex-col gap-2.5 border-t border-border/70 px-1 pt-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="relative z-10 mt-1 flex flex-col gap-2 px-1 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <p className="flex items-center gap-1.5 font-mono text-[11px] font-medium text-muted-foreground">
-            <Camera className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+          <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+            <Camera className="size-3 shrink-0" />
             <span className="truncate">{stagePhaseLabel}</span>
-            <span className="shrink-0 tabular-nums font-semibold text-primary">
-              ({String(activeIdx + 1).padStart(2, "0")}/
-              {String(Math.max(1, realMoments.length)).padStart(2, "0")})
+            <span className="shrink-0 tabular-nums font-bold text-foreground">
+              · {String(activeIdx + 1).padStart(2, "0")}/
+              {String(Math.max(1, realMoments.length)).padStart(2, "0")}
             </span>
           </p>
           <p className="mt-0.5 truncate font-serif text-sm font-bold text-foreground">
@@ -1654,14 +1578,21 @@ export function PolaroidCamera3D({ moments }: PolaroidCamera3DProps) {
           </p>
         </div>
 
-        <button
+        <motion.button
           type="button"
+          whileHover={{ y: -1 }}
+          whileTap={{ scale: 0.96 }}
+          transition={MOTION_EASE.springTactile}
           onClick={handleNextPhoto}
-          className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 font-sans text-xs font-semibold text-primary-foreground shadow-2xs transition-opacity hover:opacity-90 active:scale-[0.98]"
+          className="group relative inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1 overflow-hidden rounded-lg border border-border bg-card/85 px-3 py-1.5 font-sans text-xs font-semibold text-foreground transition-colors hover:border-foreground/45"
         >
-          <span>Cetak Foto Lain</span>
-          <ChevronRight className="size-3.5" aria-hidden="true" />
-        </button>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 -translate-x-full bg-foreground/[0.06] transition-transform duration-300 ease-out group-hover:translate-x-0"
+          />
+          <span className="relative z-10">Cetak Foto Lain</span>
+          <ChevronRight className="relative z-10 size-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
+        </motion.button>
       </div>
     </div>
   );

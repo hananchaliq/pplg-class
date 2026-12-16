@@ -124,16 +124,14 @@ export function computeAutoTier(): {
     return { tier: "simple", webgl: true, reduced: false };
   }
   const webgl = detectWebGLSupport();
-  const softwareGl = isSoftwareWebGL();
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const isMobileViewport = window.innerWidth < 768;
   const nav = navigator as Navigator & {
     connection?: { saveData?: boolean };
   };
   const saveData = Boolean(nav.connection?.saveData);
 
-  // Maksimalkan mode 3D pada semua perangkat dengan WebGL hardware (desktop & mobile)
-  // sambil tetap hemat daya saat mode Save-Data aktif atau WebGL tidak tersedia.
-  if (!webgl || saveData || (softwareGl && window.innerWidth < 768)) {
+  if (saveData || isMobileViewport) {
     return { tier: "simple", webgl, reduced };
   }
   return { tier: "hd", webgl, reduced };

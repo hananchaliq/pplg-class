@@ -27,7 +27,6 @@ const STORAGE_KEY = "xii_pplg1_theme";
 
 function applyThemeToDom(next: ThemeMode) {
   document.documentElement.classList.toggle("dark", next === "dark");
-  document.documentElement.style.colorScheme = next;
   try {
     window.localStorage.setItem(STORAGE_KEY, next);
   } catch {
@@ -54,7 +53,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     themeRef.current = initial;
     setThemeState(initial);
     document.documentElement.classList.toggle("dark", initial === "dark");
-    document.documentElement.style.colorScheme = initial;
   }, []);
 
   const setTheme = React.useCallback((next: ThemeMode) => {
@@ -125,7 +123,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         // Fallback radial overlay expansion untuk browser tanpa View Transitions API
         const ripple = document.createElement("div");
         ripple.setAttribute("aria-hidden", "true");
-        const nextBg = next === "dark" ? "#0E1417" : "#F7F8F6";
+        const nextBg = next === "dark" ? "#1C1916" : "#ECE9E1";
         ripple.style.cssText = [
           "position:fixed",
           "inset:0",

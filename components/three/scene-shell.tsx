@@ -50,7 +50,7 @@ export function setupWarmLightRig(
   scene: THREE.Scene,
   renderer: THREE.WebGLRenderer,
   isSoftwareGl: boolean,
-  fogColor = "#0E1417"
+  fogColor = "#161614"
 ) {
   // Mandatory Studio Environment Reflection (RoomEnvironment + PMREMGenerator)
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -58,11 +58,11 @@ export function setupWarmLightRig(
   scene.environment = envTexture;
   pmremGenerator.dispose();
 
-  // Fog studio slate selaras palet 60-30-10
-  scene.fog = new THREE.FogExp2(fogColor, 0.021);
+  // Fog ruang gelap fotografi
+  scene.fog = new THREE.FogExp2(fogColor, 0.024);
 
-  // 1. Neutral Archival Daylight Key Light
-  const keyLight = new THREE.DirectionalLight(0xf6f9f8, 2.25);
+  // 1. Neutral Studio Key Light
+  const keyLight = new THREE.DirectionalLight(0xf0ede6, 2.35);
   keyLight.position.set(5, 7, 5);
   if (!isSoftwareGl) {
     keyLight.castShadow = true;
@@ -80,18 +80,18 @@ export function setupWarmLightRig(
   }
   scene.add(keyLight);
 
-  // 2. Clean Mineral Hemisphere Fill Light
-  const hemiLight = new THREE.HemisphereLight(0xdce8e9, 0x162024, 1.12);
+  // 2. Neutral Silver-Gelatin Hemisphere Fill Light
+  const hemiLight = new THREE.HemisphereLight(0xdad6cc, 0x2b2b29, 1.15);
   hemiLight.position.set(0, 10, 0);
   scene.add(hemiLight);
 
-  // 3. Kelimutu Crater Teal Rim Light (10% accent separation & sculptural depth)
-  const rimLight = new THREE.DirectionalLight(0x4cc5cd, 0.95);
-  rimLight.position.set(-5, 4.2, -4);
+  // 3. Rim / Backlight abu netral untuk kedalaman objek
+  const rimLight = new THREE.DirectionalLight(0xc2beb4, 1.15);
+  rimLight.position.set(-5, 4, -4);
   scene.add(rimLight);
 
   // 4. Soft Front Fill Light
-  const frontFill = new THREE.DirectionalLight(0xf2f7f6, 0.85);
+  const frontFill = new THREE.DirectionalLight(0xf3f1ea, 0.85);
   frontFill.position.set(0, 3, 6);
   scene.add(frontFill);
 
@@ -138,7 +138,7 @@ export function SceneShell({
   continuous = true,
   className = "relative w-full h-[540px] sm:h-[620px]",
   ariaLabel,
-  clearColor = "#0E1417",
+  clearColor = "#161614",
   onWebglUnavailable,
   children,
 }: SceneShellProps) {
@@ -403,21 +403,6 @@ export function SceneShell({
     );
     observer.observe(container);
 
-    const onContextLost = (e: Event) => {
-      e.preventDefault();
-      isLoopRunning = false;
-      cancelAnimationFrame(frameId);
-      clearTimeout(timeoutId);
-    };
-    const onContextRestored = () => {
-      resumeLoopIfNeeded();
-    };
-    renderer.domElement.addEventListener("webglcontextlost", onContextLost);
-    renderer.domElement.addEventListener(
-      "webglcontextrestored",
-      onContextRestored
-    );
-
     const onVisibilityChange = () => {
       isTabVisible = !document.hidden;
       if (isTabVisible) {
@@ -446,11 +431,6 @@ export function SceneShell({
       clearTimeout(curtainTimerId);
       observer.disconnect();
       resizeObserver.disconnect();
-      renderer.domElement.removeEventListener("webglcontextlost", onContextLost);
-      renderer.domElement.removeEventListener(
-        "webglcontextrestored",
-        onContextRestored
-      );
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener(
         "app:route-transition-start",
@@ -471,18 +451,18 @@ export function SceneShell({
       role="region"
       aria-label={ariaLabel}
       data-testid="scene-shell"
-      className={`studio-stage overflow-hidden rounded-2xl ${className}`}
+      className={`overflow-hidden rounded-xl border border-border bg-[#161614] ${className}`}
     >
       {/* Dedicated empty ref container for the WebGL canvas outside sibling React HUD overlays */}
       <div ref={mountRef} className="absolute inset-0 w-full h-full" />
 
-      {/* Slate studio vignette overlay (zero backdrop-filter over WebGL) */}
+      {/* Monochrome vignette overlay (zero backdrop-filter over WebGL) */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0"
         style={{
           background:
-            "radial-gradient(circle at 50% 50%, transparent 60%, rgba(10, 16, 19, 0.48) 100%)",
+            "radial-gradient(circle at 50% 50%, transparent 58%, rgba(16, 16, 15, 0.52) 100%)",
         }}
       />
 

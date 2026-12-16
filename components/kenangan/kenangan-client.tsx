@@ -23,8 +23,7 @@ import {
 } from "lucide-react";
 import { useVisualTier } from "@/lib/visual-tier";
 import { PaginationBar } from "@/components/ui/pagination-bar";
-import { MonochromeShimmer } from "@/components/ui/motion-primitives";
-import { PageHeader } from "@/components/ui/page-header";
+import { MonochromeShimmer, SplitLineHeading } from "@/components/ui/motion-primitives";
 import { useEditorialToast } from "@/components/ui/editorial-toast";
 import { MOTION_DURATION, MOTION_EASE } from "@/lib/motion-tokens";
 import { FAREWELL_MEME_STICKERS } from "@/lib/procedural-textures";
@@ -54,7 +53,7 @@ const BukuKenanganSceneHD = dynamic(
       <div
         data-dynamic-loading="true"
         aria-hidden="true"
-        className="studio-stage flex h-[500px] w-full items-center justify-center rounded-2xl p-4 sm:h-[580px] lg:h-[650px]"
+        className="flex h-[500px] sm:h-[580px] lg:h-[650px] w-full items-center justify-center rounded-xl border border-border bg-[#161614] p-4"
       >
         <MonochromeShimmer className="h-[380px] w-full max-w-2xl rounded-xl" />
       </div>
@@ -632,62 +631,112 @@ export function KenanganClient({
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
-      <PageHeader
-        context="Ruang Memori & Surat Masa Depan — XII PPLG 1"
-        title="Buku Kenangan, Kapsul Waktu & Apresiasi"
-        description="Balik halaman buku kenangan 3D, segel surat untuk masa depan, dan titipkan apresiasi pada Wall of Thanks."
-      >
-        <div
-          role="tablist"
-          aria-label="Menu Ruang Kenangan"
-          className="no-scrollbar inline-flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-xl border border-border bg-secondary/70 p-1 sm:flex-wrap"
+      {/* Header Halaman Kenangan Ringkas */}
+      <header className="mx-auto max-w-2xl text-center">
+        <p className="font-mono text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+          Ruang Memori &amp; Surat Masa Depan · UNO XII PPLG 1
+        </p>
+        <SplitLineHeading
+          as="h1"
+          className="mt-1.5 font-serif text-3xl font-bold tracking-tight text-foreground sm:text-4xl [text-wrap:balance]"
         >
-          <button
-            role="tab"
-            type="button"
-            aria-selected={activeTab === "buku"}
-            onClick={() => setActiveTab("buku")}
-            className={`inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg border px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
-              activeTab === "buku"
-                ? "border-primary/40 bg-card text-primary shadow-2xs"
-                : "border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground"
-            }`}
-          >
-            <BookOpen className="size-4" aria-hidden="true" />
+          Buku Kenangan, Kapsul Waktu &amp; Apresiasi
+        </SplitLineHeading>
+        <p className="mt-2 text-xs sm:text-sm text-muted-foreground">
+          Album foto bersama, catatan tulisan tangan tiap siswa, dan surat masa depan.
+        </p>
+      </header>
+
+      {/* Tiga Tab: Buku Kenangan, Kapsul Waktu, Wall of Thanks */}
+      <div
+        role="tablist"
+        aria-label="Menu Ruang Kenangan"
+        className="no-scrollbar mx-auto mt-6 flex max-w-xl flex-nowrap items-center justify-start gap-1.5 overflow-x-auto rounded-xl border border-border bg-card p-1.5 sm:flex-wrap sm:justify-center"
+      >
+        <motion.button
+          role="tab"
+          type="button"
+          whileHover={{ y: -1.5 }}
+          whileTap={{ scale: 0.96 }}
+          transition={{ type: "spring", stiffness: 380, damping: 24 }}
+          aria-selected={activeTab === "buku"}
+          onClick={() => setActiveTab("buku")}
+          className={`relative inline-flex min-h-[42px] sm:flex-1 items-center justify-center gap-1.5 sm:gap-2 rounded-lg px-3.5 sm:px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+            activeTab === "buku"
+              ? "text-primary-foreground"
+              : "text-muted-foreground hover:bg-muted hover:text-foreground"
+          }`}
+        >
+          {activeTab === "buku" && (
+            <motion.span
+              layoutId="kenangan-tab-pill"
+              transition={{ type: "spring", stiffness: 420, damping: 30 }}
+              className="absolute inset-0 rounded-lg bg-primary shadow-sm"
+              aria-hidden="true"
+            />
+          )}
+          <span className="relative z-10 inline-flex items-center gap-1.5 sm:gap-2">
+            <BookOpen className="size-4" />
             <span>Buku Kenangan</span>
-          </button>
+          </span>
+        </motion.button>
 
-          <button
-            role="tab"
-            type="button"
-            aria-selected={activeTab === "kapsul"}
-            onClick={() => setActiveTab("kapsul")}
-            className={`inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg border px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
-              activeTab === "kapsul"
-                ? "border-primary/40 bg-card text-primary shadow-2xs"
-                : "border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground"
-            }`}
-          >
-            <Clock className="size-4" aria-hidden="true" />
+        <motion.button
+          role="tab"
+          type="button"
+          whileHover={{ y: -1.5 }}
+          whileTap={{ scale: 0.96 }}
+          transition={{ type: "spring", stiffness: 380, damping: 24 }}
+          aria-selected={activeTab === "kapsul"}
+          onClick={() => setActiveTab("kapsul")}
+          className={`relative inline-flex min-h-[42px] sm:flex-1 items-center justify-center gap-1.5 sm:gap-2 rounded-lg px-3.5 sm:px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+            activeTab === "kapsul"
+              ? "text-primary-foreground"
+              : "text-muted-foreground hover:bg-muted hover:text-foreground"
+          }`}
+        >
+          {activeTab === "kapsul" && (
+            <motion.span
+              layoutId="kenangan-tab-pill"
+              transition={{ type: "spring", stiffness: 420, damping: 30 }}
+              className="absolute inset-0 rounded-lg bg-primary shadow-sm"
+              aria-hidden="true"
+            />
+          )}
+          <span className="relative z-10 inline-flex items-center gap-1.5 sm:gap-2">
+            <Clock className="size-4" />
             <span>Kapsul Waktu ({timeCapsules.length})</span>
-          </button>
+          </span>
+        </motion.button>
 
-          <button
-            role="tab"
-            type="button"
-            aria-selected={activeTab === "thanks"}
-            onClick={() => setActiveTab("thanks")}
-            className={`inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg border px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
-              activeTab === "thanks"
-                ? "border-primary/40 bg-card text-primary shadow-2xs"
-                : "border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground"
-            }`}
-          >
-            <Heart className="size-4" aria-hidden="true" />
+        <motion.button
+          role="tab"
+          type="button"
+          whileHover={{ y: -1.5 }}
+          whileTap={{ scale: 0.96 }}
+          transition={{ type: "spring", stiffness: 380, damping: 24 }}
+          aria-selected={activeTab === "thanks"}
+          onClick={() => setActiveTab("thanks")}
+          className={`relative inline-flex min-h-[42px] sm:flex-1 items-center justify-center gap-1.5 sm:gap-2 rounded-lg px-3.5 sm:px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+            activeTab === "thanks"
+              ? "text-primary-foreground"
+              : "text-muted-foreground hover:bg-muted hover:text-foreground"
+          }`}
+        >
+          {activeTab === "thanks" && (
+            <motion.span
+              layoutId="kenangan-tab-pill"
+              transition={{ type: "spring", stiffness: 420, damping: 30 }}
+              className="absolute inset-0 rounded-lg bg-primary shadow-sm"
+              aria-hidden="true"
+            />
+          )}
+          <span className="relative z-10 inline-flex items-center gap-1.5 sm:gap-2">
+            <Heart className="size-4" />
             <span>Wall of Thanks ({thanksList.length})</span>
-          </button>
-        </div>
-      </PageHeader>
+          </span>
+        </motion.button>
+      </div>
 
       {/* TAB 1: BUKU KENANGAN */}
       {activeTab === "buku" && (

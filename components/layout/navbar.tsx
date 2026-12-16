@@ -3,51 +3,142 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { AnimatePresence, motion } from "motion/react";
+import { motion, AnimatePresence } from "motion/react";
 import {
-  Box,
-  Layers,
-  Menu,
   Moon,
-  Music2,
-  Pause,
   Sun,
+  Compass,
   X,
+  Loader2,
+  Music,
+  Disc3,
+  SkipForward,
+  SlidersHorizontal,
+  Box,
+  Home,
+  Users,
+  GraduationCap,
+  Newspaper,
+  Pin,
+  BookOpen,
+  Code2,
+  Gamepad2,
 } from "lucide-react";
-import { UnoLogo } from "@/components/ui/uno-logo";
+import { SITE_CONTENT } from "@/lib/content";
 import { useTheme } from "@/lib/theme";
 import { useVisualTier } from "@/lib/visual-tier";
 import { useSadAudio } from "@/lib/sad-audio";
-import { usePageFlipSound } from "@/lib/page-flip-audio";
-import { SITE_CONTENT } from "@/lib/content";
-import { MOTION_EASE } from "@/lib/motion-tokens";
+import { UnoLogo } from "@/components/ui/uno-logo";
 import { navigateWithVanishingPoint } from "@/components/layout/vanishing-page-transition";
+import {
+  MOTION_DURATION,
+  MOTION_EASE,
+  MOTION_STAGGER,
+} from "@/lib/motion-tokens";
+
+const NAV_ITEMS = [
+  {
+    href: "/",
+    label: "Beranda",
+    shortDesc: "Editorial 35mm & peta kenangan",
+    icon: Home,
+  },
+  {
+    href: "/anggota",
+    label: "Anggota",
+    shortDesc: "Profil & kartu ID lanyard 3D",
+    icon: Users,
+  },
+  {
+    href: "/guru",
+    label: "Guru",
+    shortDesc: "Wali kelas & dewan pengajar",
+    icon: GraduationCap,
+  },
+  {
+    href: "/galeri",
+    label: "Galeri",
+    shortDesc: "Koran jadul kenangan & foto kelas",
+    icon: Newspaper,
+  },
+  {
+    href: "/dream-board",
+    label: "Dream Board",
+    shortDesc: "Papan cita-cita & catatan doa",
+    icon: Pin,
+  },
+  {
+    href: "/kenangan",
+    label: "Kenangan",
+    shortDesc: "Buku kenangan 3D & kapsul waktu",
+    icon: BookOpen,
+  },
+  {
+    href: "/karya",
+    label: "Karya",
+    shortDesc: "Pameran proyek & coding siswa",
+    icon: Code2,
+  },
+  {
+    href: "/main",
+    label: "Main",
+    shortDesc: "Kuis kenangan & polling kelas",
+    icon: Gamepad2,
+  },
+] as const;
+
+const MOBILE_PRIMARY_TABS = [
+  { href: "/", label: "Beranda", icon: Home },
+  { href: "/anggota", label: "Anggota", icon: Users },
+  { href: "/galeri", label: "Galeri", icon: Newspaper },
+  { href: "/kenangan", label: "Kenangan", icon: BookOpen },
+  { href: "/karya", label: "Karya", icon: Code2 },
+] as const;
 
 export function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
   const { theme, toggleTheme } = useTheme();
   const { tier, setManualTier } = useVisualTier();
-  const { playing: isPlaying, toggleAudio } = useSadAudio();
-  const { playPageFlip } = usePageFlipSound();
-  const [mobileOpen, setMobileOpen] = React.useState(false);
+  const {
+    playing,
+    trackIndex,
+    currentTrack,
+    musicMenuOpen,
+    toggleAudio,
+    nextTrack,
+    toggleMusicMenu,
+  } = useSadAudio();
+  const [mobileSheetOpen, setMobileSheetOpen] = React.useState(false);
+  const [pendingHref, setPendingHref] = React.useState<string | null>(null);
+  const [isScrolled, setIsScrolled] = React.useState(false);
 
   React.useEffect(() => {
-    setMobileOpen(false);
+    const onScroll = () => {
+      setIsScrolled(window.scrollY > 12);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  React.useEffect(() => {
+    setMobileSheetOpen(false);
+    setPendingHref(null);
   }, [pathname]);
 
   React.useEffect(() => {
-    if (!mobileOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMobileOpen(false);
+    if (!mobileSheetOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileSheetOpen(false);
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mobileOpen]);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileSheetOpen]);
 
-  const handleNavClick = (
+  const handleNavigate = (
     e: React.MouseEvent<HTMLAnchorElement>,
-    href: string
+    targetHref: string
   ) => {
     if (
       e.defaultPrevented ||
@@ -59,208 +150,494 @@ export function Navbar() {
     ) {
       return;
     }
+
     e.preventDefault();
-    setMobileOpen(false);
-    playPageFlip();
-    navigateWithVanishingPoint(href, router);
+    setMobileSheetOpen(false);
+    if (window.location.pathname !== targetHref) {
+      setPendingHref(targetHref);
+    }
+    navigateWithVanishingPoint(targetHref, router);
   };
 
-  const handleToggle3D = () => {
-    setManualTier(tier === "hd" ? "simple" : "hd");
-  };
-
-  const is3D = tier === "hd";
+  const isSecondaryRouteActive =
+    pathname.startsWith("/guru") ||
+    pathname.startsWith("/dream-board") ||
+    pathname.startsWith("/main");
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-border bg-background/95 backdrop-blur-sm">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
-        {/* Brand Lockup */}
-        <Link
-          href="/"
-          onClick={(e) => handleNavClick(e, "/")}
-          className="group flex min-w-0 items-center gap-2.5 rounded-lg py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          <UnoLogo size="md" />
-          <div className="min-w-0 leading-tight">
-            <span className="block truncate font-serif text-base font-bold tracking-tight text-foreground sm:text-lg">
-              {SITE_CONTENT.school.className}
-            </span>
-            <span className="block truncate font-sans text-[11px] font-medium text-muted-foreground">
-              {SITE_CONTENT.school.shortSchool}
-            </span>
+    <>
+      <header
+        className={`sticky top-0 z-40 w-full border-b transition-[background-color,border-color,box-shadow] duration-300 ${
+          isScrolled
+            ? "editorial-glass border-border/80 shadow-sm"
+            : "border-border bg-card/90 backdrop-blur-md"
+        }`}
+      >
+        <div className="ikat-divider" aria-hidden="true" />
+        {pendingHref && (
+          <div
+            role="progressbar"
+            aria-label="Memuat halaman..."
+            className="h-0.5 w-full overflow-hidden bg-muted"
+          >
+            <div className="h-full w-2/3 bg-primary transition-all duration-300" />
           </div>
-        </Link>
+        )}
 
-        {/* Primary Navigation (Desktop) */}
-        <nav
-          aria-label="Navigasi utama"
-          className="hidden items-center gap-1 lg:flex"
-        >
-          {SITE_CONTENT.nav.links.map((item) => {
-            const active =
+        <div className="mx-auto flex h-15 sm:h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:px-6">
+          {/* Identitas Brand Kiri: Logo + PPLG 1 / MAKN Ende */}
+          <div className="relative flex min-w-0 items-center">
+            <Link
+              href="/"
+              onClick={(e) => handleNavigate(e, "/")}
+              className="group flex min-w-0 items-center gap-2 sm:gap-2.5 rounded-xl py-1 pr-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <motion.div
+                whileHover={{ scale: 1.05, rotate: -3 }}
+                whileTap={{ scale: 0.96 }}
+              >
+                <UnoLogo size="md" />
+              </motion.div>
+              <div className="flex min-w-0 flex-col leading-tight">
+                <span className="truncate font-serif text-sm sm:text-base font-bold tracking-tight text-foreground transition-opacity group-hover:opacity-75">
+                  PPLG 1
+                </span>
+                <span className="truncate font-mono text-[10px] sm:text-[11px] text-muted-foreground">
+                  {SITE_CONTENT.school.shortSchool}
+                </span>
+              </div>
+            </Link>
+          </div>
+
+          {/* Navigasi Utama Desktop (lg+) */}
+          <nav
+            aria-label="Navigasi Utama Desktop"
+            className="hidden lg:flex lg:items-center lg:gap-0.5 lg:rounded-lg lg:border lg:border-border lg:bg-background/75 lg:p-1"
+          >
+            {NAV_ITEMS.map((link) => {
+              const Icon = link.icon;
+              const isCurrentPath =
+                link.href === "/"
+                  ? pathname === "/"
+                  : pathname.startsWith(link.href);
+              const isPending = pendingHref === link.href;
+              const isActive = pendingHref ? isPending : isCurrentPath;
+
+              return (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  onClick={(e) => handleNavigate(e, link.href)}
+                  aria-current={isActive ? "page" : undefined}
+                  className={`group relative inline-flex min-h-[34px] items-center gap-1.5 rounded-md px-2.5 py-1 font-sans text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
+                    isActive
+                      ? "text-primary-foreground"
+                      : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="desktop-nav-pill"
+                      transition={MOTION_EASE.springNav}
+                      className="absolute inset-0 rounded-md bg-primary shadow-xs"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    {isPending ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <Icon
+                        className={`size-3.5 transition-transform duration-200 group-hover:scale-110 ${
+                          isActive
+                            ? "text-primary-foreground"
+                            : "text-muted-foreground group-hover:text-foreground"
+                        }`}
+                      />
+                    )}
+                    <span>{link.label}</span>
+                  </span>
+                </Link>
+              );
+            })}
+          </nav>
+
+          {/* Kontrol Global: Musik (Hover Expand CD) + 3D/2D + Tema Radial */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <div className="group/music inline-flex items-center rounded-lg border border-border bg-background/80 p-0.5 transition-all duration-300 ease-out">
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.92 }}
+                onClick={toggleAudio}
+                aria-pressed={playing}
+                aria-label={
+                  playing
+                    ? `Matikan musik (${currentTrack.title})`
+                    : "Putar musik kenangan"
+                }
+                title={
+                  playing
+                    ? `Sedang diputar: ${currentTrack.title}`
+                    : "Putar Musik Kenangan"
+                }
+                className={`inline-flex size-8 items-center justify-center rounded-md font-sans text-xs font-semibold transition-colors ${
+                  playing
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
+              >
+                <AnimatePresence mode="wait" initial={false}>
+                  {playing ? (
+                    <motion.span
+                      key="disc-playing"
+                      initial={{ scale: 0.6, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      exit={{ scale: 0.6, opacity: 0 }}
+                      transition={{ duration: 0.18 }}
+                      className="inline-flex items-center gap-0.5"
+                    >
+                      <Disc3 className="size-3.5 animate-spin [animation-duration:3.5s]" />
+                      <span className="inline-flex h-2.5 items-end gap-[1.5px]" aria-hidden="true">
+                        <span className="w-[1.5px] rounded-full bg-[var(--accent-gold)] animate-pulse h-2" />
+                        <span className="w-[1.5px] rounded-full bg-[var(--accent-gold)] animate-pulse h-2.5 [animation-delay:140ms]" />
+                      </span>
+                    </motion.span>
+                  ) : (
+                    <motion.span
+                      key="music-idle"
+                      initial={{ scale: 0.6, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      exit={{ scale: 0.6, opacity: 0 }}
+                      transition={{ duration: 0.18 }}
+                      className="inline-flex"
+                    >
+                      <Music className="size-3.5" />
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+              </motion.button>
+
+              {/* Tombol Kontrol CD Tambahan: Melebar Halus ke Kanan saat Hover / Focus */}
+              <div className="flex max-w-0 items-center overflow-hidden opacity-0 transition-all duration-300 ease-out group-hover/music:max-w-[140px] group-hover/music:pl-1 group-hover/music:opacity-100 group-focus-within/music:max-w-[140px] group-focus-within/music:pl-1 group-focus-within/music:opacity-100">
+                <span className="px-1.5 font-mono text-[10px] font-bold text-foreground whitespace-nowrap">
+                  CD #{trackIndex + 1}
+                </span>
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.08 }}
+                  whileTap={{ scale: 0.9 }}
+                  onClick={nextTrack}
+                  aria-label="Ganti lagu kenangan berikutnya"
+                  title={`Lagu berikutnya (${currentTrack.title})`}
+                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <SkipForward className="size-3.5" />
+                </motion.button>
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.08 }}
+                  whileTap={{ scale: 0.9 }}
+                  onClick={toggleMusicMenu}
+                  aria-expanded={musicMenuOpen}
+                  aria-label="Buka daftar putar musik"
+                  title="Buka daftar lagu YouTube"
+                  className={`inline-flex size-7 shrink-0 items-center justify-center rounded-md transition-colors ${
+                    musicMenuOpen
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                  }`}
+                >
+                  <SlidersHorizontal className="size-3.5" />
+                </motion.button>
+              </div>
+            </div>
+
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.04, y: -1 }}
+              whileTap={{ scale: 0.94 }}
+              transition={{ type: "spring", stiffness: 420, damping: 24 }}
+              onClick={() => setManualTier(tier === "hd" ? "simple" : "hd")}
+              aria-label={
+                tier === "hd"
+                  ? "Matikan Mode 3D (Beralih ke 2D Hemat)"
+                  : "Aktifkan Mode 3D"
+              }
+              title={
+                tier === "hd"
+                  ? "Mode 3D Aktif — Klik untuk Mode 2D"
+                  : "Mode 2D — Klik untuk Mode 3D"
+              }
+              className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg border px-2.5 py-1 font-mono text-xs transition-colors whitespace-nowrap ${
+                tier === "hd"
+                  ? "border-foreground/35 bg-secondary text-foreground hover:bg-muted"
+                  : "border-border bg-background/80 text-muted-foreground hover:bg-muted hover:text-foreground"
+              }`}
+            >
+              <Box className="size-3.5 text-foreground" />
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.span
+                  key={tier}
+                  initial={{ y: -6, opacity: 0 }}
+                  animate={{ y: 0, opacity: 1 }}
+                  exit={{ y: 6, opacity: 0 }}
+                  transition={{ duration: 0.16 }}
+                >
+                  {tier === "hd" ? "3D" : "2D"}
+                </motion.span>
+              </AnimatePresence>
+            </motion.button>
+
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.04, y: -1 }}
+              whileTap={{ scale: 0.92 }}
+              transition={{ type: "spring", stiffness: 420, damping: 24 }}
+              onClick={(e) => toggleTheme(e)}
+              aria-label={
+                theme === "light"
+                  ? "Ganti ke Ruang Gelap (Dark Mode)"
+                  : "Ganti ke Kertas Terang (Light Mode)"
+              }
+              title={
+                theme === "light"
+                  ? "Kertas Terang — Klik untuk Ruang Gelap"
+                  : "Ruang Gelap — Klik untuk Kertas Terang"
+              }
+              className="inline-flex min-h-[32px] items-center justify-center gap-1 rounded-lg border border-border bg-background/80 px-2.5 py-1 font-sans text-xs font-semibold text-foreground transition-colors hover:border-foreground/50 hover:bg-muted whitespace-nowrap"
+            >
+              <AnimatePresence mode="wait" initial={false}>
+                {theme === "light" ? (
+                  <motion.span
+                    key="theme-sun"
+                    initial={{ rotate: -90, opacity: 0, scale: 0.6 }}
+                    animate={{ rotate: 0, opacity: 1, scale: 1 }}
+                    exit={{ rotate: 90, opacity: 0, scale: 0.6 }}
+                    transition={{ type: "spring", stiffness: 360, damping: 22 }}
+                    className="inline-flex items-center gap-1"
+                  >
+                    <Sun className="size-3.5 text-foreground" />
+                    <span className="hidden xl:inline">Terang</span>
+                  </motion.span>
+                ) : (
+                  <motion.span
+                    key="theme-moon"
+                    initial={{ rotate: 90, opacity: 0, scale: 0.6 }}
+                    animate={{ rotate: 0, opacity: 1, scale: 1 }}
+                    exit={{ rotate: -90, opacity: 0, scale: 0.6 }}
+                    transition={{ type: "spring", stiffness: 360, damping: 22 }}
+                    className="inline-flex items-center gap-1"
+                  >
+                    <Moon className="size-3.5 text-foreground" />
+                    <span className="hidden xl:inline">Gelap</span>
+                  </motion.span>
+                )}
+              </AnimatePresence>
+            </motion.button>
+          </div>
+        </div>
+      </header>
+
+      {/* Backdrop Drawer Mobile */}
+      <AnimatePresence>
+        {mobileSheetOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            onClick={() => setMobileSheetOpen(false)}
+            aria-hidden="true"
+            className="fixed inset-0 z-40 bg-foreground/45 backdrop-blur-[2px] lg:hidden"
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Drawer Semua Ruang Mobile (Drag-to-Dismiss + Staggered Reveal) */}
+      <AnimatePresence>
+        {mobileSheetOpen && (
+          <motion.section
+            id="mobile-bottom-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Semua Ruang Kenangan XII PPLG 1"
+            initial={{ opacity: 0, y: 36, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 32, scale: 0.98 }}
+            transition={MOTION_EASE.springSheet}
+            drag="y"
+            dragConstraints={{ top: 0, bottom: 0 }}
+            dragElastic={{ top: 0.05, bottom: 0.4 }}
+            onDragEnd={(_, info) => {
+              if (info.offset.y > 75 || info.velocity.y > 380) {
+                setMobileSheetOpen(false);
+              }
+            }}
+            className="fixed inset-x-0 bottom-[62px] z-50 mx-auto max-h-[75dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-border bg-card p-4 text-card-foreground shadow-2xl lg:hidden"
+          >
+            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border" />
+
+            <div className="mb-3 flex items-center justify-between px-1">
+              <div className="flex items-center gap-2">
+                <Compass className="size-4 text-foreground" />
+                <span className="font-serif text-sm font-bold text-foreground">
+                  Jelajahi Semua Ruang (8 Halaman)
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileSheetOpen(false)}
+                aria-label="Tutup menu"
+                className="inline-flex size-7 items-center justify-center rounded-full border border-border bg-background text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {NAV_ITEMS.map((item, idx) => {
+                const Icon = item.icon;
+                const isCurrentPath =
+                  item.href === "/"
+                    ? pathname === "/"
+                    : pathname.startsWith(item.href);
+                const isPending = pendingHref === item.href;
+                const isActive = pendingHref ? isPending : isCurrentPath;
+
+                return (
+                  <motion.div
+                    key={item.href}
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      duration: MOTION_DURATION.fast,
+                      delay: idx * MOTION_STAGGER.tight,
+                      ease: MOTION_EASE.editorial,
+                    }}
+                  >
+                    <Link
+                      href={item.href}
+                      onClick={(e) => handleNavigate(e, item.href)}
+                      aria-current={isActive ? "page" : undefined}
+                      className={`flex items-start gap-2.5 rounded-xl border p-2.5 text-left transition-colors ${
+                        isActive
+                          ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                          : "border-border bg-background/80 text-foreground hover:bg-muted/70"
+                      }`}
+                    >
+                      <span
+                        className={`mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-lg ${
+                          isActive
+                            ? "bg-primary-foreground/20 text-primary-foreground"
+                            : "bg-muted text-foreground"
+                        }`}
+                      >
+                        {isPending ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                          <Icon className="size-3.5" />
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-sans text-xs font-bold">
+                          {item.label}
+                        </span>
+                        <span
+                          className={`block truncate font-sans text-[10px] ${
+                            isActive
+                              ? "text-primary-foreground/85"
+                              : "text-muted-foreground"
+                          }`}
+                        >
+                          {item.shortDesc}
+                        </span>
+                      </span>
+                    </Link>
+                  </motion.div>
+                );
+              })}
+            </div>
+          </motion.section>
+        )}
+      </AnimatePresence>
+
+      {/* Navigasi Bawah Mobile (< lg) */}
+      <nav
+        aria-label="Navigasi Bawah Mobile"
+        className="editorial-glass fixed right-0 bottom-0 left-0 z-50 border-t border-border px-2 py-1.5 shadow-[0_-6px_24px_rgba(27,27,26,0.12)] lg:hidden"
+      >
+        <div className="mx-auto grid max-w-md grid-cols-6 gap-1">
+          {MOBILE_PRIMARY_TABS.map((item) => {
+            const Icon = item.icon;
+            const isCurrentPath =
               item.href === "/"
                 ? pathname === "/"
                 : pathname.startsWith(item.href);
+            const isPending = pendingHref === item.href;
+            const isActive = pendingHref ? isPending : isCurrentPath;
 
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                onClick={(e) => handleNavClick(e, item.href)}
-                aria-current={active ? "page" : undefined}
-                className={`relative inline-flex h-9 items-center rounded-lg px-3 text-[13px] font-medium whitespace-nowrap transition-colors ${
-                  active
-                    ? "bg-primary/10 font-semibold text-primary"
-                    : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+                onClick={(e) => handleNavigate(e, item.href)}
+                aria-current={isActive ? "page" : undefined}
+                className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 font-sans text-[10px] font-semibold transition-colors ${
+                  isActive
+                    ? "text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                <span>{item.label}</span>
-                {active && (
+                {isActive && (
                   <motion.span
-                    layoutId="nav-active-underline"
+                    layoutId="mobile-nav-pill"
                     transition={MOTION_EASE.springNav}
+                    className="absolute inset-0 rounded-lg bg-primary shadow-xs"
                     aria-hidden="true"
-                    className="absolute inset-x-2.5 -bottom-[15px] h-[2px] rounded-full bg-primary"
                   />
                 )}
+                <span className="relative z-10 flex flex-col items-center justify-center gap-0.5">
+                  {isPending ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Icon className="size-4" />
+                  )}
+                  <span className="max-w-full truncate px-0.5">{item.label}</span>
+                </span>
               </Link>
             );
           })}
-        </nav>
 
-        {/* Utility Controls */}
-        <div className="flex shrink-0 items-center gap-1.5">
-          {/* Audio Control */}
           <button
             type="button"
-            onClick={() => toggleAudio()}
-            aria-label={isPlaying ? "Jeda musik latar" : "Putar musik latar"}
-            aria-pressed={isPlaying}
-            title={isPlaying ? "Jeda musik latar" : "Putar musik latar"}
-            className={`inline-flex h-9 min-w-[36px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
-              isPlaying
-                ? "border-primary/40 bg-primary/10 text-primary"
-                : "border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground"
+            onClick={() => setMobileSheetOpen((prev) => !prev)}
+            aria-expanded={mobileSheetOpen}
+            aria-controls="mobile-bottom-sheet"
+            aria-label="Buka semua halaman"
+            className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 font-sans text-[10px] font-semibold transition-colors ${
+              mobileSheetOpen || isSecondaryRouteActive
+                ? "bg-primary text-primary-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            {isPlaying ? (
-              <Pause className="size-3.5 shrink-0" aria-hidden="true" />
+            {mobileSheetOpen ? (
+              <X className="size-4" />
             ) : (
-              <Music2 className="size-3.5 shrink-0" aria-hidden="true" />
+              <Compass className="size-4" />
             )}
-            <span className="hidden xl:inline">
-              {isPlaying ? "Musik Aktif" : "Musik"}
+            <span className="truncate">
+              {pathname.startsWith("/guru")
+                ? "Guru"
+                : pathname.startsWith("/dream-board")
+                  ? "Mimpi"
+                  : pathname.startsWith("/main")
+                    ? "Main"
+                    : "Lainnya"}
             </span>
-          </button>
-
-          {/* 3D / 2D Mode Toggle */}
-          <button
-            type="button"
-            onClick={handleToggle3D}
-            aria-label={
-              is3D
-                ? "Mode 3D aktif, klik untuk beralih ke mode ringan 2D"
-                : "Mode ringan 2D aktif, klik untuk mengaktifkan mode 3D"
-            }
-            aria-pressed={is3D}
-            title={is3D ? "Visual 3D Interaktif Aktif" : "Aktifkan Visual 3D"}
-            className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
-              is3D
-                ? "border-primary/45 bg-primary/12 text-primary"
-                : "border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground"
-            }`}
-          >
-            {is3D ? (
-              <Box className="size-3.5 shrink-0" aria-hidden="true" />
-            ) : (
-              <Layers className="size-3.5 shrink-0" aria-hidden="true" />
-            )}
-            <span className="font-mono text-[11px]">{is3D ? "3D" : "2D"}</span>
-          </button>
-
-          {/* Light / Dark Mode Toggle */}
-          <button
-            type="button"
-            onClick={(e) => toggleTheme(e)}
-            aria-label={
-              theme === "dark" ? "Beralih ke mode terang" : "Beralih ke mode gelap"
-            }
-            title={theme === "dark" ? "Mode Terang" : "Mode Gelap"}
-            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-semibold text-foreground transition-colors hover:bg-secondary"
-          >
-            {theme === "dark" ? (
-              <Sun className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-            ) : (
-              <Moon className="size-3.5 shrink-0 text-foreground" aria-hidden="true" />
-            )}
-            <span className="hidden sm:inline">
-              {theme === "dark" ? "Terang" : "Gelap"}
-            </span>
-          </button>
-
-          {/* Mobile Drawer Trigger */}
-          <button
-            type="button"
-            onClick={() => setMobileOpen((prev) => !prev)}
-            aria-label={mobileOpen ? "Tutup menu navigasi" : "Buka menu navigasi"}
-            aria-expanded={mobileOpen}
-            aria-controls="mobile-nav-drawer"
-            className="inline-flex size-9 items-center justify-center rounded-lg border border-border bg-card text-foreground transition-colors hover:bg-secondary lg:hidden"
-          >
-            {mobileOpen ? (
-              <X className="size-4" aria-hidden="true" />
-            ) : (
-              <Menu className="size-4" aria-hidden="true" />
-            )}
           </button>
         </div>
-      </div>
-
-      {/* Mobile Navigation Drawer */}
-      <AnimatePresence>
-        {mobileOpen && (
-          <motion.nav
-            id="mobile-nav-drawer"
-            aria-label="Navigasi seluler"
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.18, ease: MOTION_EASE.editorial }}
-            className="overscroll-contain border-t border-border bg-card px-4 py-3 shadow-lg lg:hidden"
-          >
-            <div className="grid grid-cols-2 gap-1.5">
-              {SITE_CONTENT.nav.links.map((item) => {
-                const active =
-                  item.href === "/"
-                    ? pathname === "/"
-                    : pathname.startsWith(item.href);
-
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={(e) => handleNavClick(e, item.href)}
-                    aria-current={active ? "page" : undefined}
-                    className={`flex min-h-[44px] items-center justify-between rounded-lg border px-3 text-sm font-medium transition-colors ${
-                      active
-                        ? "border-primary/40 bg-primary/10 font-semibold text-primary"
-                        : "border-transparent bg-secondary/60 text-foreground hover:bg-secondary"
-                    }`}
-                  >
-                    <span className="truncate">{item.label}</span>
-                    {active && (
-                      <span
-                        aria-hidden="true"
-                        className="size-1.5 shrink-0 rounded-full bg-primary"
-                      />
-                    )}
-                  </Link>
-                );
-              })}
-            </div>
-          </motion.nav>
-        )}
-      </AnimatePresence>
-    </header>
+      </nav>
+    </>
   );
 }

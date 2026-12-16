@@ -88,11 +88,11 @@ export function EditorialToastProvider({
               className="pointer-events-auto flex items-start gap-2.5 rounded-xl border border-border bg-card/95 px-3.5 py-3 text-card-foreground shadow-lg backdrop-blur-md"
             >
               {item.variant === "success" ? (
-                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
+                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-foreground" />
               ) : item.variant === "error" ? (
                 <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" />
               ) : (
-                <Info className="mt-0.5 size-4 shrink-0 text-primary" />
+                <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               )}
               <div className="min-w-0 flex-1">
                 {item.title && (

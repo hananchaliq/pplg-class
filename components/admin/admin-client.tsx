@@ -1065,7 +1065,7 @@ export function AdminClient() {
                 setFeedback("Gagal menghubungi server untuk sinkronisasi Firestore.");
               }
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#141413] px-3 py-2 text-xs font-semibold text-[#F3F1EA] transition hover:opacity-90 dark:bg-[#F3F1EA] dark:text-[#141413]"
           >
             <Upload className="h-3.5 w-3.5" />
             <span>Sinkronkan Firestore</span>
@@ -2349,7 +2349,7 @@ export function AdminClient() {
                                   referrerPolicy="no-referrer"
                                   className="size-full object-cover transition-transform duration-300 hover:scale-105"
                                 />
-                                <span className="absolute top-2 left-2 rounded bg-foreground/85 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-background">
+                                <span className="absolute top-2 left-2 rounded bg-[#161614]/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#E8E5DC]">
                                   {m.category}
                                 </span>
                               </div>
@@ -2830,13 +2830,13 @@ export function AdminClient() {
           role="dialog"
           aria-modal="true"
           onClick={() => setLightboxPhoto(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/65 p-3 backdrop-blur-[2px] sm:p-6"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#141413]/80 p-3 sm:p-6 backdrop-blur-xs"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative flex max-h-[92vh] w-fit max-w-[94vw] flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl"
+            className="relative flex max-h-[92vh] w-fit max-w-[94vw] flex-col overflow-hidden rounded-2xl border border-[#C9C4B8] bg-[#F3F1EA] text-[#1B1B1A] shadow-2xl"
           >
-            <div className="relative flex items-center justify-center bg-secondary">
+            <div className="relative flex items-center justify-center bg-[#E2DED4]">
               <img
                 src={lightboxPhoto.url}
                 alt={lightboxPhoto.caption}
@@ -2847,18 +2847,18 @@ export function AdminClient() {
                 type="button"
                 onClick={() => setLightboxPhoto(null)}
                 aria-label="Tutup pratinjau foto"
-                className="absolute top-3 right-3 inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full bg-foreground/80 text-background shadow-md transition-opacity hover:opacity-90"
+                className="absolute top-3 right-3 inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full bg-[#1B1B1A]/80 text-[#F3F1EA] shadow-md backdrop-blur-xs transition hover:bg-[#1B1B1A]"
               >
                 <X className="size-4" />
               </button>
             </div>
             <div className="max-w-xl p-4">
               {lightboxPhoto.badge && (
-                <span className="inline-block rounded bg-secondary px-2 py-0.5 font-mono text-[10px] font-semibold text-primary">
+                <span className="inline-block rounded bg-[#E2DED4] px-2 py-0.5 font-mono text-[10px] font-bold text-[#2A2A28]">
                   {lightboxPhoto.badge}
                 </span>
               )}
-              <p className="mt-1 font-serif text-base font-bold text-foreground">
+              <p className="mt-1 font-serif text-base font-bold text-[#1B1B1A]">
                 {lightboxPhoto.caption}
               </p>
             </div>
