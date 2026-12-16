@@ -184,10 +184,10 @@ describe("Domain Logic — XII PPLG 1 MAKN Ende", () => {
     const prevPasscode = process.env.CLASS_PASSCODE;
     const prevSecret = process.env.CLASS_SECRET_CODE;
     try {
-      process.env.CLASS_PASSCODE = "unoxpride";
+      process.env.CLASS_PASSCODE = "CUSTOMCODE2026";
       delete process.env.CLASS_SECRET_CODE;
-      assert.equal(verifyClassCode("unoxpride"), true);
-      assert.equal(verifyClassCode("  UNOXPRIDE  "), true);
+      assert.equal(verifyClassCode("customcode2026"), true);
+      assert.equal(verifyClassCode("  CUSTOMCODE2026  "), true);
       assert.equal(verifyClassCode("XIIPPLG1"), true);
       assert.equal(verifyClassCode("xiipplg1"), true);
       assert.equal(verifyClassCode("SALAH"), false);
