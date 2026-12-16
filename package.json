@@ -7,21 +7,21 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "clean": "next clean"
+    "clean": "next clean",
+    "test": "tsx --test lib/domain-logic.test.ts lib/security.test.ts lib/firebase-db.test.ts",
+    "seed": "tsx scripts/seed.ts",
+    "migrate": "tsx scripts/migrate-to-firebase.ts"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.119.0",
-    "@types/pg": "^8.23.1",
     "@types/three": "^0.187.0",
-    "@vercel/blob": "^2.9.0",
     "autoprefixer": "^10.4.21",
     "clsx": "^2.1.1",
+    "firebase": "^11.10.0",
     "gsap": "^3.15.1",
     "leafthrough": "0.1.8",
     "lucide-react": "^0.553.0",
     "motion": "^12.23.24",
     "next": "^15.4.9",
-    "pg": "^8.23.1",
     "postcss": "^8.5.6",
     "react": "^19.2.1",
     "react-dom": "^19.2.1",
@@ -38,6 +38,7 @@
     "eslint": "9.39.1",
     "eslint-config-next": "16.0.8",
     "tailwindcss": "4.1.11",
+    "tsx": "^4.20.6",
     "tw-animate-css": "^1.4.0",
     "typescript": "5.9.3"
   }

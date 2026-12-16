@@ -19,7 +19,7 @@ function getHmacSigningKey(): Buffer {
   const envSecret = (
     process.env.ADMIN_SESSION_SECRET ||
     process.env.ADMIN_PASSCODE ||
-    process.env.BLOB_READ_WRITE_TOKEN ||
+    process.env.FIREBASE_SERVER_PASSWORD ||
     ""
   ).trim();
 
@@ -46,7 +46,12 @@ export function timingSafeStringEqual(a: string, b: string): boolean {
 }
 
 export function getExpectedAdminPasscode(): string {
-  return (process.env.ADMIN_PASSCODE || "ADMIN-MAKN-ENDE").trim();
+  const configured = (process.env.ADMIN_PASSCODE || "").trim();
+  if (configured) return configured;
+  if (process.env.NODE_ENV === "production") {
+    return "";
+  }
+  return "ADMIN-MAKN-ENDE";
 }
 
 export function verifyAdminCredentials(
@@ -55,7 +60,7 @@ export function verifyAdminCredentials(
 ): boolean {
   const expectedPass = getExpectedAdminPasscode();
   const cleanPass = inputPasscode.trim();
-  if (!cleanPass || !timingSafeStringEqual(cleanPass, expectedPass)) {
+  if (!expectedPass || !cleanPass || !timingSafeStringEqual(cleanPass, expectedPass)) {
     return false;
   }
 
@@ -148,11 +153,6 @@ export function isAuthorizedAdmin(
   if (authHeader?.startsWith("Bearer ")) {
     const bearerToken = authHeader.slice(7).trim();
     if (verifyAdminSessionToken(bearerToken)) return true;
-  }
-
-  const headerCode = req.headers.get("x-admin-passcode")?.trim();
-  if (headerCode && timingSafeStringEqual(headerCode, getExpectedAdminPasscode())) {
-    return true;
   }
 
   if (bodyToken && verifyAdminSessionToken(bodyToken)) return true;

@@ -1,47 +1,41 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { isAuthorizedAdmin } from "@/lib/admin-auth";
-import { isSafePostgresConnectionUrl } from "@/lib/security";
 import {
-  AUTO_MIGRATE_SQL,
-  ensureDatabaseSchema,
-  getConfiguredDatabaseUrl,
-} from "@/lib/db-schema";
-import {
-  getPublicAppData,
-  getSupabaseConfig,
-  invalidatePublicDataCache,
-} from "@/lib/db";
+  getFirebaseConfig,
+  testFirebaseConnection,
+} from "@/lib/firebase";
+import { rebuildPublicSnapshot } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   const isAdmin = isAuthorizedAdmin(req);
-  const { url, configured } = getSupabaseConfig();
-  const data = await getPublicAppData(true);
+  const status = await testFirebaseConnection();
 
   if (!isAdmin) {
     return NextResponse.json(
       {
         ok: true,
-        supabaseConfigured: configured,
-        dbConnected: data.dbConnected,
-        missingTables: data.missingTables,
+        firebaseConfigured: status.configured,
+        dbConnected: status.ok,
+        missingTables: false,
       },
       { headers: { "Cache-Control": "no-store" } }
     );
   }
 
+  const cfg = getFirebaseConfig();
   return NextResponse.json(
     {
       ok: true,
-      supabaseUrl: url,
-      supabaseConfigured: configured,
-      hasDatabaseUrl: Boolean(getConfiguredDatabaseUrl()),
-      dbConnected: data.dbConnected,
-      missingTables: data.missingTables,
-      dbError: data.dbError,
-      schemaSql: AUTO_MIGRATE_SQL,
+      firebaseConfigured: status.configured,
+      firebaseProjectId: cfg.projectId,
+      firebaseDatabaseId: cfg.databaseId,
+      missingKeys: status.missingKeys,
+      dbConnected: status.ok,
+      missingTables: false,
+      dbError: status.error ?? null,
     },
     { headers: { "Cache-Control": "no-store" } }
   );
@@ -52,68 +46,52 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const bodyToken =
       typeof body?.sessionToken === "string" ? body.sessionToken : undefined;
+    const isAdmin = isAuthorizedAdmin(req, bodyToken);
 
-    if (!isAuthorizedAdmin(req, bodyToken)) {
+    if (!isAdmin) {
       return NextResponse.json(
         {
           ok: false,
           error:
-            "Akses ditolak. Hanya admin terautentikasi yang dapat menginisialisasi skema database.",
+            "Akses ditolak. Hanya admin terautentikasi yang dapat memverifikasi ulang & menyinkronkan database.",
         },
         { status: 401 }
       );
     }
 
-    const customDatabaseUrl =
-      typeof body?.databaseUrl === "string" ? body.databaseUrl.trim() : "";
-
-    if (customDatabaseUrl) {
-      const check = isSafePostgresConnectionUrl(customDatabaseUrl);
-      if (!check.ok) {
-        return NextResponse.json(
-          { ok: false, error: check.error || "URL database tidak valid." },
-          { status: 400 }
-        );
-      }
-    }
-
-    let migrationResult: { ok: boolean; error?: string } | null = null;
-    if (customDatabaseUrl || getConfiguredDatabaseUrl()) {
-      migrationResult = await ensureDatabaseSchema(
-        customDatabaseUrl || undefined
+    const status = await testFirebaseConnection();
+    if (!status.ok) {
+      return NextResponse.json(
+        {
+          ok: false,
+          dbConnected: false,
+          missingTables: false,
+          missingKeys: status.missingKeys,
+          error:
+            status.error ||
+            "Firebase Cloud Firestore belum terhubung. Periksa variabel lingkungan Firebase.",
+        },
+        { status: 400 }
       );
     }
 
-    invalidatePublicDataCache();
+    await rebuildPublicSnapshot();
     revalidatePath("/", "layout");
-    const data = await getPublicAppData(true);
 
-    if (data.dbConnected) {
-      return NextResponse.json({
-        ok: true,
-        dbConnected: true,
-        missingTables: false,
-        message:
-          "Berhasil terkoneksi ke Supabase PostgreSQL! Seluruh tabel & relasi siap digunakan (0 data dummy).",
-      });
-    }
-
-    return NextResponse.json(
-      {
-        ok: false,
-        dbConnected: false,
-        missingTables: data.missingTables,
-        error:
-          migrationResult?.error ||
-          data.dbError ||
-          "Tabel belum tersedia di database Supabase.",
-      },
-      { status: 400 }
-    );
+    return NextResponse.json({
+      ok: true,
+      dbConnected: true,
+      firebaseConnected: true,
+      missingTables: false,
+      projectId: status.projectId,
+      databaseId: status.databaseId,
+      message:
+        "Berhasil terkoneksi ke Firebase Cloud Firestore (Spark Standard Edition)!",
+    });
   } catch (err) {
     console.error("[api/db-init] error:", err);
     return NextResponse.json(
-      { ok: false, error: "Gagal menginisialisasi tabel database." },
+      { ok: false, error: "Gagal memverifikasi koneksi Firebase Firestore." },
       { status: 500 }
     );
   }

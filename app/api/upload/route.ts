@@ -4,12 +4,17 @@ import { isAuthorizedAdmin } from "@/lib/admin-auth";
 import { detectImageMimeFromMagicBytes } from "@/lib/security";
 import { sanitizeSafeUrl } from "@/lib/url-safety";
 import {
-  deleteMediaFromBlob,
-  getMediaManifest,
-  isVercelBlobConfigured,
+  invalidatePublicDataCache,
+  rebuildPublicSnapshot,
+} from "@/lib/db";
+import {
+  MAX_ADMIN_UPLOAD_BYTES,
+  deleteMediaItem,
+  getMediaCatalog,
+  isFirebaseMediaConfigured,
   normalizeChannel,
   parseImageDataUrl,
-  uploadMediaToBlob,
+  uploadMediaToStore,
   type MediaChannel,
 } from "@/lib/media-store";
 import type { MomentPhase } from "@/lib/types";
@@ -41,7 +46,7 @@ function parsePhase(raw: unknown): MomentPhase {
 
 /**
  * GET /api/upload?channel=hero3d|yearbook|gallery
- * Mengembalikan daftar media dari manifest.json Vercel Blob.
+ * Mengembalikan daftar media dari Firestore `media_items`.
  */
 export async function GET(req: NextRequest) {
   try {
@@ -54,7 +59,7 @@ export async function GET(req: NextRequest) {
       ? normalizeChannel(channelParam)
       : undefined;
 
-    const result = await getMediaManifest({
+    const result = await getMediaCatalog({
       channel,
       includeFallbackIfEmpty: !includePending,
       includePending,
@@ -64,25 +69,27 @@ export async function GET(req: NextRequest) {
       {
         ok: true,
         storage: result.storage,
-        blobConfigured: isVercelBlobConfigured(),
+        firebaseConfigured: isFirebaseMediaConfigured(),
+        blobConfigured: isFirebaseMediaConfigured(),
         isFallback: result.isFallback,
         items: result.items,
       },
       { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } }
     );
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Gagal membaca manifest media.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    console.error("[api/upload GET] error:", err);
+    return NextResponse.json(
+      { ok: false, error: "Gagal membaca katalog media dari Firestore." },
+      { status: 500 }
+    );
   }
 }
 
 /**
  * POST /api/upload
  * Dilindungi autentikasi sesi admin.
- * Menerima multipart/form-data (file WebP terkompresi) ATAU JSON (imageDataUrl / existingUrl).
- * Mengunggah ke Vercel Blob sesuai channel (`hero3d/`, `yearbook/`, `gallery/`),
- * memperbarui `manifest.json`, dan menjalankan `revalidatePath('/')`.
+ * Mengunggah foto WebP terkompresi langsung ke Firestore (`media_files` + `media_items`)
+ * dan menyinkronkan snapshot publik.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -93,7 +100,10 @@ export async function POST(req: NextRequest) {
       const bodyToken = String(formData.get("sessionToken") || "");
       if (!isAuthorizedAdmin(req, bodyToken)) {
         return NextResponse.json(
-          { ok: false, error: "Akses ditolak. Silakan masuk sebagai admin terlebih dahulu." },
+          {
+            ok: false,
+            error: "Akses ditolak. Silakan masuk sebagai admin terlebih dahulu.",
+          },
           { status: 401 }
         );
       }
@@ -125,9 +135,12 @@ export async function POST(req: NextRequest) {
       let fileName = "foto-kelas.webp";
 
       if (fileEntry && typeof fileEntry !== "string") {
-        if (fileEntry.size > 6 * 1024 * 1024) {
+        if (fileEntry.size > MAX_ADMIN_UPLOAD_BYTES) {
           return NextResponse.json(
-            { ok: false, error: "Ukuran berkas gambar melebihi batas maksimal 6 MB." },
+            {
+              ok: false,
+              error: "Ukuran berkas gambar melebihi batas maksimal 4 MB.",
+            },
             { status: 400 }
           );
         }
@@ -151,12 +164,15 @@ export async function POST(req: NextRequest) {
         fileName = fileEntry.name || "foto-kelas.webp";
       } else if (!existingUrl) {
         return NextResponse.json(
-          { ok: false, error: "Berkas foto atau tautan gambar valid wajib disertakan." },
+          {
+            ok: false,
+            error: "Berkas foto atau tautan gambar valid wajib disertakan.",
+          },
           { status: 400 }
         );
       }
 
-      const uploaded = await uploadMediaToBlob({
+      const uploaded = await uploadMediaToStore({
         channel,
         buffer,
         contentType: fileContentType,
@@ -175,6 +191,7 @@ export async function POST(req: NextRequest) {
         featured: true,
       });
 
+      await rebuildPublicSnapshot().catch(() => invalidatePublicDataCache());
       revalidateAllPublicMediaPages();
 
       return NextResponse.json({
@@ -182,15 +199,22 @@ export async function POST(req: NextRequest) {
         storage: uploaded.storage,
         item: uploaded.item,
         url: uploaded.item.url,
-        totalItems: uploaded.manifest.items.length,
       });
     }
 
     // Mode JSON (imageDataUrl atau existingUrl)
     const body = await req.json();
-    if (!isAuthorizedAdmin(req, typeof body?.sessionToken === "string" ? body.sessionToken : undefined)) {
+    if (
+      !isAuthorizedAdmin(
+        req,
+        typeof body?.sessionToken === "string" ? body.sessionToken : undefined
+      )
+    ) {
       return NextResponse.json(
-        { ok: false, error: "Akses ditolak. Silakan masuk sebagai admin terlebih dahulu." },
+        {
+          ok: false,
+          error: "Akses ditolak. Silakan masuk sebagai admin terlebih dahulu.",
+        },
         { status: 401 }
       );
     }
@@ -211,7 +235,25 @@ export async function POST(req: NextRequest) {
     let finalExistingUrl = existingUrl;
 
     if (rawImage.startsWith("data:image/")) {
+      if (rawImage.length > 5.6 * 1024 * 1024) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: "Ukuran berkas gambar melebihi batas maksimal 4 MB.",
+          },
+          { status: 400 }
+        );
+      }
       const parsed = parseImageDataUrl(rawImage);
+      if (parsed.buffer.byteLength > MAX_ADMIN_UPLOAD_BYTES) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: "Ukuran berkas gambar melebihi batas maksimal 4 MB.",
+          },
+          { status: 400 }
+        );
+      }
       const detectedMime = detectImageMimeFromMagicBytes(parsed.buffer);
       if (
         !detectedMime ||
@@ -239,7 +281,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const uploaded = await uploadMediaToBlob({
+    const uploaded = await uploadMediaToStore({
       channel,
       buffer,
       contentType: fileContentType,
@@ -260,6 +302,7 @@ export async function POST(req: NextRequest) {
       featured: body?.featured !== false,
     });
 
+    await rebuildPublicSnapshot().catch(() => invalidatePublicDataCache());
     revalidateAllPublicMediaPages();
 
     return NextResponse.json({
@@ -267,12 +310,11 @@ export async function POST(req: NextRequest) {
       storage: uploaded.storage,
       item: uploaded.item,
       url: uploaded.item.url,
-      totalItems: uploaded.manifest.items.length,
     });
   } catch (err) {
     console.error("[api/upload POST] error:", err);
     return NextResponse.json(
-      { ok: false, error: "Gagal mengunggah foto ke penyimpanan." },
+      { ok: false, error: "Gagal mengunggah foto ke Firebase Firestore." },
       { status: 500 }
     );
   }
@@ -280,8 +322,7 @@ export async function POST(req: NextRequest) {
 
 /**
  * DELETE /api/upload?id=... (atau body JSON { id, url })
- * Dilindungi autentikasi sesi admin.
- * Menghapus berkas di Vercel Blob, memperbarui manifest.json, dan menjalankan revalidatePath('/').
+ * Dilindungi sesi admin. Menghapus item media & biner fotonya di Firestore.
  */
 export async function DELETE(req: NextRequest) {
   try {
@@ -303,33 +344,41 @@ export async function DELETE(req: NextRequest) {
 
     if (!isAuthorizedAdmin(req, bodyToken)) {
       return NextResponse.json(
-        { ok: false, error: "Akses ditolak. Silakan masuk sebagai admin terlebih dahulu." },
+        {
+          ok: false,
+          error: "Akses ditolak. Silakan masuk sebagai admin terlebih dahulu.",
+        },
         { status: 401 }
       );
     }
 
     if (!id && !url) {
       return NextResponse.json(
-        { ok: false, error: "Parameter id atau url foto yang akan dihapus wajib diisi." },
+        {
+          ok: false,
+          error: "Parameter id atau url foto yang akan dihapus wajib diisi.",
+        },
         { status: 400 }
       );
     }
 
-    const result = await deleteMediaFromBlob({
+    const result = await deleteMediaItem({
       id: id || undefined,
       url: url || undefined,
     });
 
+    await rebuildPublicSnapshot().catch(() => invalidatePublicDataCache());
     revalidateAllPublicMediaPages();
 
     return NextResponse.json({
       ok: result.deleted,
       removedItem: result.removedItem,
-      totalItems: result.manifest.items.length,
     });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Gagal menghapus foto dari Vercel Blob.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    console.error("[api/upload DELETE] error:", err);
+    return NextResponse.json(
+      { ok: false, error: "Gagal menghapus foto dari Firebase Firestore." },
+      { status: 500 }
+    );
   }
 }

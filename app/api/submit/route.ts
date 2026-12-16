@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { revalidatePath, revalidateTag } from "next/cache";
-import { SubmitPayloadSchema, sanitizeText, verifyClassCode } from "@/lib/domain-logic";
+import { revalidatePath } from "next/cache";
+import { SubmitPayloadSchema, verifyClassCode } from "@/lib/domain-logic";
 import { createPendingSubmission } from "@/lib/db";
 import {
   checkRateLimit,
@@ -10,10 +10,7 @@ import {
 import { sanitizeSafeUrl } from "@/lib/url-safety";
 import {
   MAX_PUBLIC_SUBMISSION_BYTES,
-  normalizeChannel,
   parseImageDataUrl,
-  uploadMediaToBlob,
-  type MediaItem,
 } from "@/lib/media-store";
 
 export async function POST(req: NextRequest) {
@@ -24,7 +21,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           ok: false,
-          error: "Terlalu banyak kiriman dalam waktu singkat. Coba lagi sebentar ya.",
+          error:
+            "Terlalu banyak kiriman dalam waktu singkat. Coba lagi sebentar ya.",
         },
         {
           status: 429,
@@ -33,7 +31,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return NextResponse.json(
+        { ok: false, error: "Format JSON kiriman tidak valid." },
+        { status: 400 }
+      );
+    }
 
     // Anti-bot honeypot check
     if (body && typeof body.honeypot === "string" && body.honeypot.length > 0) {
@@ -70,13 +76,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let preUploadedBlobItem: MediaItem | undefined;
-
     if (
       (payload.type === "moment" || payload.type === "work") &&
       payload.imageDataUrl
     ) {
-      const isDataImage = /^data:image\/(webp|jpeg|jpg|png);base64,/i.test(
+      const isDataImage = /^data:image\/(webp|jpeg|jpg|png);base64,.+/i.test(
         payload.imageDataUrl
       );
       const isHttpsUrl =
@@ -129,67 +133,20 @@ export async function POST(req: NextRequest) {
             { status: 400 }
           );
         }
-
-        if (payload.type === "moment") {
-          const cleanCategory = sanitizeText(payload.category);
-          const targetChannel = normalizeChannel(undefined, cleanCategory);
-          const uploaded = await uploadMediaToBlob({
-            channel: targetChannel,
-            category: cleanCategory,
-            buffer: parsedImg.buffer,
-            contentType: detectedMime,
-            uploaderName: sanitizeText(payload.uploaderName),
-            caption: sanitizeText(payload.caption),
-            phase: payload.phase,
-            takenAt: payload.takenAt || new Date().toISOString().slice(0, 10),
-            status: "pending",
-            featured: false,
-          });
-          payload.imageDataUrl = uploaded.item.url;
-          preUploadedBlobItem = uploaded.item;
-        } else if (payload.type === "work") {
-          const uploaded = await uploadMediaToBlob({
-            channel: "karya",
-            category: "Karya Siswa",
-            buffer: parsedImg.buffer,
-            contentType: detectedMime,
-            studentId: payload.studentId,
-            title: sanitizeText(payload.title),
-            caption: sanitizeText(payload.description),
-            demoUrl: sanitizeSafeUrl(payload.demoUrl),
-            repoUrl: sanitizeSafeUrl(payload.repoUrl),
-            tags: payload.tags.map((t) => sanitizeText(t)),
-            status: "pending",
-            featured: false,
-          });
-          payload.imageDataUrl = uploaded.item.url;
-          preUploadedBlobItem = uploaded.item;
-        }
       }
     }
 
-    const created = await createPendingSubmission(payload, preUploadedBlobItem);
+    // Delegasikan langsung ke createPendingSubmission agar moment selalu masuk `gallery`
+    // dan work selalu mencocokkan nama siswa asli dari Firestore `students`
+    const created = await createPendingSubmission(payload);
 
-    try {
-      revalidateTag("media-manifest");
-      revalidateTag("pending-manifest");
-    } catch {
-      // Abaikan jika di luar konteks cache
-    }
-    revalidatePath("/");
-    revalidatePath("/galeri");
-    revalidatePath("/kenangan");
-    revalidatePath("/karya");
-    revalidatePath("/anggota");
-    revalidatePath("/dream-board");
     revalidatePath("/admin");
-    revalidatePath("/", "layout");
 
     return NextResponse.json({
       ok: true,
       submission: created,
       message:
-        "Terima kasih! Kirimanmu sudah masuk ke antrean moderasi admin dan akan tampil setelah disetujui.",
+        "Terima kasih! Kirimanmu sudah masuk ke antrean moderasi admin di Firebase Firestore dan akan tampil setelah disetujui.",
     });
   } catch (err) {
     console.error("[api/submit] error:", err);

@@ -36,8 +36,8 @@ export interface StudentRecord {
 }
 
 /**
- * Memetakan murni dari baris tabel `dreams` di database Supabase (tanpa data statis JS).
- * Jika tabel `dreams` di database kosong (0 baris), kembalikan array kosong `[]`.
+ * Memetakan murni dari koleksi `dreams` di Firebase Cloud Firestore (tanpa data statis JS).
+ * Jika koleksi `dreams` di database kosong (0 dokumen), kembalikan array kosong `[]`.
  */
 export function mapToExtendedStudentRecords(
   students: StudentRow[],

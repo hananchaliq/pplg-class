@@ -101,8 +101,11 @@ interface AdminDashboardData {
   settings: {
     graduation_date: string;
   };
+  firebaseConnected?: boolean;
+  firebaseProjectId?: string;
+  firebaseDatabaseId?: string;
   blobConnected?: boolean;
-  supabaseConnected: boolean;
+  supabaseConnected?: boolean;
   dbConnected?: boolean;
   missingTables?: boolean;
   dbError?: string | null;
@@ -365,7 +368,7 @@ export function AdminClient() {
     const rows: QueueRow[] = [];
     const seenIds = new Set<string>();
 
-    // 1. Kiriman foto pengunjung dari pending-manifest.json (/api/submissions)
+    // 1. Kiriman foto pengunjung berstatus pending dari Firestore (/api/submissions)
     const pendingList =
       pendingBlobQueue.length > 0
         ? pendingBlobQueue
@@ -376,8 +379,8 @@ export function AdminClient() {
       rows.push({
         table: isKarya ? "works" : "moments",
         tableLabel: isKarya
-          ? "Karya Siswa (Pending Blob)"
-          : `Foto ${p.channel.toUpperCase()} (Pending Blob)`,
+          ? "Karya Siswa (Pending)"
+          : `Foto ${p.channel.toUpperCase()} (Pending)`,
         id: p.id,
         author: p.senderName,
         subtitle: `Channel: ${p.channel}/ • Kelas ${p.phase} • ${p.category} (${p.takenAt})`,
@@ -550,7 +553,7 @@ export function AdminClient() {
         if (!subRes.ok || !subJson.ok) {
           setFeedback(
             subJson.error ||
-              "Gagal memproses moderasi foto di Vercel Blob."
+              "Gagal memproses moderasi foto di Firebase Firestore."
           );
           return;
         }
@@ -560,8 +563,8 @@ export function AdminClient() {
         setFeedback(
           subJson.message ||
             (status === "approved"
-              ? "Foto berhasil di-ACC ke manifest.json Vercel Blob dan langsung tampil di halaman publik!"
-              : "Kiriman ditolak. File gambar fisik telah dihapus dari Vercel Blob.")
+              ? "Foto berhasil di-ACC di Firebase Firestore dan langsung tampil di halaman publik!"
+              : "Kiriman ditolak. Data & file gambar telah dihapus dari Firebase Firestore.")
         );
         return;
       }
@@ -692,7 +695,7 @@ export function AdminClient() {
     if (json.ok && json.data) {
       setData(json.data);
       notifyPublicDataUpdated();
-      setFeedback("Item berhasil dihapus permanen dari database Supabase.");
+      setFeedback("Item berhasil dihapus permanen dari Firebase Firestore.");
     }
   };
 
@@ -764,7 +767,10 @@ export function AdminClient() {
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
-        return { ok: false, error: json.error || "Gagal mengunggah ke Vercel Blob." };
+        return {
+          ok: false,
+          error: json.error || "Gagal mengunggah foto ke Firebase Firestore.",
+        };
       }
       return { ok: true, url: String(json.url || json.item?.url || "") };
     },
@@ -784,13 +790,13 @@ export function AdminClient() {
         await fetchDashboard(token);
         notifyPublicDataUpdated();
         setFeedback(
-          "Foto berhasil dihapus dari Vercel Blob & manifest.json dan langsung diperbarui di halaman publik."
+          "Foto berhasil dihapus dari Firebase Firestore dan langsung diperbarui di halaman publik."
         );
       } else {
-        setFeedback(json.error || "Gagal menghapus foto dari Vercel Blob.");
+        setFeedback(json.error || "Gagal menghapus foto dari Firebase Firestore.");
       }
     } catch {
-      setFeedback("Gagal menghubungi endpoint penghapusan Vercel Blob.");
+      setFeedback("Gagal menghubungi endpoint penghapusan foto Firestore.");
     }
   };
 
@@ -814,13 +820,13 @@ export function AdminClient() {
         setMediaCompressedLabel("");
         notifyPublicDataUpdated();
         setFeedback(
-          `Foto "${params.category}" berhasil diunggah ke Vercel Blob (${params.channel}/) dan langsung tampil real-time di 3D & halaman publik!`
+          `Foto "${params.category}" berhasil disimpan ke Firebase Firestore (${params.channel}/) dan langsung tampil real-time di 3D & halaman publik!`
         );
       } else {
-        setFeedback(uploaded.error || "Gagal mengunggah foto ke Vercel Blob.");
+        setFeedback(uploaded.error || "Gagal mengunggah foto ke Firebase Firestore.");
       }
     } catch {
-      setFeedback("Gagal mengunggah foto ke server Vercel Blob.");
+      setFeedback("Gagal mengunggah foto ke server Firebase Firestore.");
     } finally {
       setMediaUploading(false);
     }
@@ -918,7 +924,7 @@ export function AdminClient() {
     if (json.ok && json.data) {
       setData(json.data);
       notifyPublicDataUpdated();
-      setFeedback("Polling berhasil dihapus dari database Supabase.");
+      setFeedback("Polling berhasil dihapus dari Firebase Firestore.");
     }
   };
 
@@ -960,7 +966,7 @@ export function AdminClient() {
                 htmlFor="admin-email"
                 className="mb-1 block text-xs font-semibold text-foreground"
               >
-                Email Admin Supabase (Opsional bila memakai kode sandi)
+                Email Admin (Opsional bila memakai kode sandi)
               </label>
               <input
                 id="admin-email"
@@ -1030,39 +1036,39 @@ export function AdminClient() {
 
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="rounded-md border border-border bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground">
-            Media Storage:{" "}
+            Database:{" "}
             <strong className="text-foreground">
-              {data.blobConnected
-                ? "Vercel Blob Aktif (manifest.json)"
-                : "Mode Fallback Lokal (Set BLOB_READ_WRITE_TOKEN)"}
+              {data.firebaseConnected || data.dbConnected
+                ? `Firebase Firestore Aktif (${data.firebaseProjectId || "Spark Free"})`
+                : "Firebase Belum Terhubung (Cek .env.local)"}
             </strong>
           </span>
           <button
             type="button"
             onClick={async () => {
-              setFeedback("Menyinkronkan seluruh data ke manifest.json di Vercel Blob...");
+              setFeedback("Menyinkronkan snapshot publik Firebase Firestore...");
               try {
-                const res = await adminPost({ action: "sync_blob" });
+                const res = await adminPost({ action: "sync_firestore" });
                 const json = await res.json();
                 if (res.ok && json.ok) {
                   setData(json.data);
                   notifyPublicDataUpdated();
                   setFeedback(
-                    "Seluruh data siswa, cita-cita, guru, dan media berhasil disinkronkan ke manifest.json di Vercel Blob!"
+                    "Snapshot publik Firebase Firestore berhasil diperbarui dan disinkronkan ke seluruh halaman!"
                   );
                 } else {
                   setFeedback(
-                    json.error || "Gagal menyinkronkan data ke Vercel Blob."
+                    json.error || "Gagal menyinkronkan snapshot Firebase Firestore."
                   );
                 }
               } catch {
-                setFeedback("Gagal menghubungi server untuk sinkronisasi Vercel Blob.");
+                setFeedback("Gagal menghubungi server untuk sinkronisasi Firestore.");
               }
             }}
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#141413] px-3 py-2 text-xs font-semibold text-[#F3F1EA] transition hover:opacity-90 dark:bg-[#F3F1EA] dark:text-[#141413]"
           >
             <Upload className="h-3.5 w-3.5" />
-            <span>Sinkronkan ke Vercel Blob</span>
+            <span>Sinkronkan Firestore</span>
           </button>
           <button
             type="button"
@@ -1536,7 +1542,7 @@ export function AdminClient() {
                                   targetLabel: "1:1 Foto ID Card Siswa",
                                   showCircleGuide: true,
                                   onDone: async (croppedWebp) => {
-                                    setFeedback("Mengunggah foto siswa (WebP) ke Vercel Blob...");
+                                    setFeedback("Mengunggah foto siswa (WebP) ke Firebase Firestore...");
                                     const res = await uploadCroppedDataUrlToVercelBlob({
                                       channel: "yearbook",
                                       category:
@@ -1561,7 +1567,7 @@ export function AdminClient() {
                                     );
                                     setFeedback(
                                       res.ok
-                                        ? "Foto siswa terkompresi WebP berhasil diunggah ke Vercel Blob (yearbook/). Klik 'Simpan Siswa' untuk menyinkronkan."
+                                        ? "Foto siswa terkompresi WebP berhasil disimpan ke Firebase Firestore (yearbook/). Klik 'Simpan Siswa' untuk menyinkronkan."
                                         : "Foto siswa sudah di-crop. Klik 'Simpan Siswa' di bawah untuk menerapkan ke Kartu ID."
                                     );
                                   },
@@ -2690,7 +2696,7 @@ export function AdminClient() {
                         type="button"
                         onClick={() => void handleDeleteBlobMedia(m.id)}
                         className="shrink-0 rounded-lg border border-border bg-muted p-1.5 text-muted-foreground hover:bg-destructive hover:text-destructive-foreground"
-                        title="Hapus Foto dari Vercel Blob"
+                        title="Hapus Foto dari Firebase Firestore"
                       >
                         <Trash2 className="size-3.5" />
                       </button>
@@ -2743,7 +2749,7 @@ export function AdminClient() {
               Kelola Polling Kelas (/main)
             </h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              Tambahkan atau hapus polling kelas di database Supabase.
+              Tambahkan atau hapus polling kelas di Firebase Firestore.
             </p>
 
             <form onSubmit={handleCreatePoll} className="mt-4 space-y-3 border-b border-border pb-6">
@@ -2785,7 +2791,7 @@ export function AdminClient() {
             <div className="mt-5 space-y-3">
               {(data.polls ?? []).length === 0 ? (
                 <p className="text-xs italic text-muted-foreground">
-                  Belum ada polling di database Supabase (0 data).
+                  Belum ada polling di Firebase Firestore (0 data).
                 </p>
               ) : (
                 (data.polls ?? []).map((p) => (

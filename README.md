@@ -2,76 +2,83 @@
 
 Website album kenangan digital interaktif untuk **Kelas XII PPLG 1 (Pengembangan Perangkat Lunak dan Gim), Madrasah Aliyah Kejuruan Negeri Ende (MAKN Ende)**, Kabupaten Ende, Nusa Tenggara Timur.
 
-Dirancang dengan estetika **nostalgia hangat sore hari** (kertas buku tahunan, kayu meja belajar, tenun ikat Ende, dan aksen tiga warna Danau Kelimutu) serta **arsitektur visual dua tingkat (`useVisualTier`)**:
-- **Tier `hd` (Desktop Mampu)**: Adegan 3D prosedural murni menggunakan Three.js + GSAP (Meja Belajar Saat Senja, Tali Polaroid Catenary dengan pegas, Buku Kenangan Bersampul Kain dengan halaman melengkung dan tulisan tangan *Caveat*, serta Papan Tulis Kapur Dream Board dengan 22 sticky note melengkung & pin 3D).
-- **Tier `simple` (Mobile / Hemat Daya / Reduced Motion)**: Tampilan 2D/SVG hangat yang ringan, cepat, dan ramah sentuhan, dilengkapi sakelar manual **"Aktifkan 3D" / "Mode ringan"** di bilah navigasi dan footer.
+Dirancang dengan estetika **nostalgia hangat sore hari** serta **arsitektur visual dua tingkat (`useVisualTier`)**:
+- **Tier `hd` (Desktop Mampu)**: Adegan 3D prosedural murni menggunakan Three.js + GSAP (Meja Belajar Saat Senja, Tali Polaroid Catenary dengan pegas, Buku Kenangan Bersampul Kain dengan halaman melengkung dan tulisan tangan *Caveat*, serta Papan Tulis Kapur Dream Board).
+- **Tier `simple` (Mobile / Hemat Daya / Reduced Motion)**: Tampilan 2D/SVG hangat yang ringan, cepat, dan ramah sentuhan.
 
 ---
 
-## 1. Cara Menjalankan Proyek Secara Lokal
+## 1. Arsitektur Database: Firebase Cloud Firestore (Paket Spark 100% Gratis)
+
+Seluruh data kelas **dan** foto WebP terkompresi disimpan 100% di **Firebase Cloud Firestore Standard Edition (Spark Free Plan — tanpa kartu kredit)**:
+- **Kuota Gratis Spark:** 1 GiB penyimpanan, 50.000 read/hari, 20.000 write/hari, 20.000 delete/hari.
+- **Hemat Kuota Read:** Snapshot terpublikasi (`system/public_snapshot`) + cache memori server memungkinkan pembacaan seluruh data halaman publik hanya memakai **1 read Firestore** per cold-load.
+- **Penyimpanan Foto Mandiri:** Foto yang diunggah siswa/admin dikompresi otomatis di browser menjadi WebP (~100–350 KB) dan disimpan di koleksi `media_files` (dengan auto-chunking bila > 700 KB), lalu disajikan melalui `/api/media/[id]` dengan header `Cache-Control: public, max-age=31536000, immutable` agar browser & CDN hanya membaca Firestore 1 kali per foto.
+- **Keamanan Ketat:** Seluruh operasi Firestore berjalan di sisi Next.js Server dengan akun autentikasi khusus server (`FIREBASE_SERVER_UID`) yang dikunci di `firestore.rules`. Pesan Kapsul Waktu selalu di-mask oleh server sebelum `unlock_at`, dan suara polling memakai **Firestore Transaction** (`poll_votes/{pollId}_{voterHash}`) agar anti-duplikat suara.
+
+---
+
+## 2. Cara Menjalankan Proyek Secara Lokal
 
 ```bash
-# 1. Instal dependensi
-npm install
+# 1. Instal dependensi (menggunakan pnpm)
+pnpm install
 
-# 2. Jalankan server pengembangan (port 3000)
-npm run dev
+# 2. Pastikan .env.local sudah terisi (salin dari .env.example)
 
-# 3. Jalankan unit test logika domain
-npx tsx --test lib/domain-logic.test.ts
+# 3. Jalankan server pengembangan (port 3000)
+pnpm run dev
 
-# 4. Build produksi
-npm run build
+# 4. Jalankan unit test
+pnpm run test
+
+# 5. Build produksi
+pnpm run build
 ```
 
 ---
 
-## 2. Konfigurasi Variabel Lingkungan (`.env.local`)
+## 3. Konfigurasi Variabel Lingkungan (`.env.local` & Vercel)
 
-Salin `.env.example` menjadi `.env.local` dan sesuaikan nilainya:
+Salin `.env.example` menjadi `.env.local` (dan masukkan variabel yang sama ke **Vercel → Project Settings → Environment Variables** saat deploy):
 
 ```env
-# Opsional: Jika dikosongkan, aplikasi otomatis menggunakan penyimpanan persisten lokal (/tmp/xii-pplg1-makn-ende-store.json)
-NEXT_PUBLIC_SUPABASE_URL="https://your-project-id.supabase.co"
-NEXT_PUBLIC_SUPABASE_ANON_KEY="your-supabase-anon-key"
-SUPABASE_SERVICE_ROLE_KEY="your-supabase-service-role-key"
-SUPABASE_ADMIN_UID="00000000-0000-0000-0000-000000000000"
+FIREBASE_API_KEY="..."
+FIREBASE_AUTH_DOMAIN="project-id.firebaseapp.com"
+FIREBASE_PROJECT_ID="project-id"
+FIREBASE_STORAGE_BUCKET="project-id.firebasestorage.app"
+FIREBASE_MESSAGING_SENDER_ID="..."
+FIREBASE_APP_ID="..."
+FIREBASE_DATABASE_ID="(default)"
 
-# Kode rahasia kelas untuk mengirim pesan/momen/karya dari form publik (diverifikasi di server)
-CLASS_SECRET_CODE="XIIPPLG1"
+# Akun server khusus yang diizinkan di firestore.rules
+FIREBASE_SERVER_EMAIL="server@pplg-unox.makn-ende.local"
+FIREBASE_SERVER_PASSWORD="..."
+FIREBASE_SERVER_UID="..."
 
-# Kode sandi pengurus kelas untuk masuk ke dasbor /admin
-ADMIN_PASSCODE="ADMIN-MAKN-ENDE"
+# Autentikasi Admin & Kode Kelas
+ADMIN_PASSCODE="GANTI_DENGAN_SANDI_ADMIN_YANG_KUAT"
+ADMIN_SESSION_SECRET="GANTI_DENGAN_RANDOM_HEX_64_KARAKTER"
+CLASS_PASSCODE="GANTI_DENGAN_KODE_KELAS_RAHASIA"
 ```
 
 ---
 
-## 3. Cara Menyiapkan Supabase & Menjalankan Migrasi + Seed
+## 4. Migrasi Data Lama atau Isi Data Awal Opsional
 
-1. Buat proyek baru di [Supabase](https://supabase.com).
-2. Buka **SQL Editor** di dasbor Supabase, lalu salin dan jalankan seluruh isi file:
-   - `supabase/migrations/0001_init.sql`
-   File ini membuat seluruh tabel (`students`, `teachers`, `moments`, `dreams`, `dream_cheers`, `memory_entries`, `time_capsules`, `thanks`, `works`, `polls`, `poll_options`, `poll_votes`, `site_settings`), view aman `public_time_capsules` (yang menyembunyikan `message` di server sebelum `unlock_at <= now()`), serta kebijakan Row Level Security (RLS).
-3. Buat bucket **Supabase Storage**:
-   - `avatars` (publik, maks 2MB, khusus foto profil siswa & guru)
-   - `moments` (publik, maks 4MB, untuk unggahan foto galeri yang sudah dikompresi WebP di browser)
-   - `works` (publik, maks 2MB, untuk cuplikan karya siswa)
-4. Isi data awal (seed) ke Supabase:
-   ```bash
-   npx tsx scripts/seed.ts
-   ```
+- **Memindahkan data & foto dari deployment/database lama ke Firebase Firestore:**
+  ```bash
+  # Dari website lama yang sedang live (publik + admin untuk pending & kapsul terkunci):
+  pnpm run migrate -- --source-url=https://domain-lama.vercel.app --admin-passcode=ADMIN-MAKN-ENDE
 
----
-
-## 4. Cara Mengganti Data Placeholder dengan Data Asli Kelas XII PPLG 1
-
-Seluruh data awal berada di `lib/seed-data.ts` dan dapat diubah langsung atau dikelola melalui **Dasbor Admin (`/admin`)**:
-- **22 Siswa Aktif (8 Laki-laki + 14 Perempuan) & 2 Siswa Pindah ("Pernah Bersama Kita")**:
-  - Masuk ke `/admin` -> tab **Data Siswa** untuk mengubah nama lengkap, nama panggilan, bio, grup rail (`L`, `P1`, `P2`, `moved`), atau mengatur opsi `show_photo` (jika dimatikan, kartu otomatis menampilkan siluet hangat tanpa wajah).
-- **1 Wali Kelas + 49 Guru (Kejuruan, Agama, Akademik)**:
-  - Masuk ke `/admin` -> tab **Data Guru** untuk memperbarui nama, gelar, mata pelajaran, dan pesan untuk kelas.
-- **Moderasi Kiriman Publik**:
-  - Semua kiriman dari form publik (menggunakan kode kelas `XIIPPLG1`) masuk dengan status `pending`.
-  - Buka `/admin` (kode sandi default: `ADMIN-MAKN-ENDE`) -> tab **Antrean Moderasi** untuk mengedit teks, menyetujui (**Setujui**), atau menolak (**Tolak**) kiriman agar langsung tampil di halaman publik.
-- **Teks & Copywriting**:
-  - Seluruh label antarmuka, sambutan, pertanyaan kuis kenangan, dan keterangan bagian terpusat di `lib/content.ts`.
+  # Atau dari file JSON hasil ekspor / manifest.json Vercel Blob:
+  pnpm run migrate -- --file=./backup.json
+  ```
+- **Mengisi data awal contoh (opsional, dari `lib/seed-data.ts`):**
+  ```bash
+  pnpm run seed
+  ```
+- **Deploy aturan keamanan Firestore (`firestore.rules`):**
+  ```bash
+  npx -y firebase-tools@latest deploy --only firestore
+  ```

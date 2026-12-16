@@ -11,7 +11,7 @@ import {
   SubmitPayloadSchema,
 } from "./domain-logic.ts";
 import { isSafeHttpUrl, sanitizeSafeUrl } from "./url-safety.ts";
-import { AUTO_MIGRATE_SQL } from "./db-sql.ts";
+import { COLLECTIONS } from "./firebase.ts";
 import type { StudentRow, TeacherRow, WorkRow } from "./types.ts";
 
 describe("Domain Logic — XII PPLG 1 MAKN Ende", () => {
@@ -200,21 +200,21 @@ describe("Domain Logic — XII PPLG 1 MAKN Ende", () => {
     assert.equal(botFilledHoneypot.success, false);
   });
 
-  it("AUTO_MIGRATE_SQL defines all 12 tables and relations with zero dummy INSERT rows", () => {
-    assert.ok(AUTO_MIGRATE_SQL.includes("CREATE TABLE IF NOT EXISTS public.students"));
-    assert.ok(AUTO_MIGRATE_SQL.includes("CREATE TABLE IF NOT EXISTS public.teachers"));
-    assert.ok(AUTO_MIGRATE_SQL.includes("CREATE TABLE IF NOT EXISTS public.moments"));
-    assert.ok(AUTO_MIGRATE_SQL.includes("CREATE TABLE IF NOT EXISTS public.dreams"));
-    assert.ok(AUTO_MIGRATE_SQL.includes("CREATE TABLE IF NOT EXISTS public.dream_cheers"));
-    assert.ok(AUTO_MIGRATE_SQL.includes("CREATE TABLE IF NOT EXISTS public.memory_entries"));
-    assert.ok(AUTO_MIGRATE_SQL.includes("CREATE TABLE IF NOT EXISTS public.time_capsules"));
-    assert.ok(AUTO_MIGRATE_SQL.includes("CREATE TABLE IF NOT EXISTS public.thanks"));
-    assert.ok(AUTO_MIGRATE_SQL.includes("CREATE TABLE IF NOT EXISTS public.works"));
-    assert.ok(AUTO_MIGRATE_SQL.includes("CREATE TABLE IF NOT EXISTS public.polls"));
-    assert.ok(AUTO_MIGRATE_SQL.includes("CREATE TABLE IF NOT EXISTS public.poll_options"));
-    assert.ok(AUTO_MIGRATE_SQL.includes("CREATE TABLE IF NOT EXISTS public.poll_votes"));
-    assert.ok(AUTO_MIGRATE_SQL.includes("CREATE TABLE IF NOT EXISTS public.site_settings"));
-    assert.equal(AUTO_MIGRATE_SQL.includes("INSERT INTO"), false);
+  it("COLLECTIONS defines all canonical Firebase Firestore collections for pplg-unox", () => {
+    assert.equal(COLLECTIONS.students, "students");
+    assert.equal(COLLECTIONS.teachers, "teachers");
+    assert.equal(COLLECTIONS.mediaItems, "media_items");
+    assert.equal(COLLECTIONS.mediaFiles, "media_files");
+    assert.equal(COLLECTIONS.dreams, "dreams");
+    assert.equal(COLLECTIONS.dreamCheers, "dream_cheers");
+    assert.equal(COLLECTIONS.memoryEntries, "memory_entries");
+    assert.equal(COLLECTIONS.timeCapsules, "time_capsules");
+    assert.equal(COLLECTIONS.thanks, "thanks");
+    assert.equal(COLLECTIONS.works, "works");
+    assert.equal(COLLECTIONS.polls, "polls");
+    assert.equal(COLLECTIONS.pollVotes, "poll_votes");
+    assert.equal(COLLECTIONS.siteSettings, "site_settings");
+    assert.equal(COLLECTIONS.system, "system");
   });
 
   it("isSafeHttpUrl and sanitizeSafeUrl block javascript/vbscript/data XSS schemes", () => {

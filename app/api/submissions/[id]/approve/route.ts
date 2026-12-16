@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { isAuthorizedAdmin } from "@/lib/admin-auth";
 import {
-  approvePendingBlobSubmission,
+  invalidatePublicDataCache,
+  rebuildPublicSnapshot,
+} from "@/lib/db";
+import {
+  approvePendingMediaSubmission,
   normalizeChannel,
   type MediaChannel,
 } from "@/lib/media-store";
@@ -29,10 +33,7 @@ function revalidateAllSubmissionPages() {
 
 /**
  * POST /api/submissions/[id]/approve
- * Dilindungi sesi admin.
- * 1. Memindahkan/menyalin item dari `pending-manifest.json` ke file indeks publik utama `manifest.json` di Vercel Blob sesuai channel tujuannya (`hero3d`, `gallery`, `yearbook`, `karya`, `students`).
- * 2. Menghapus item tersebut dari `pending-manifest.json` agar antrean admin bersih.
- * 3. Menjalankan `revalidateTag('media-manifest')` dan `revalidatePath('/')` beserta route terkait (`/galeri`, `/kenangan`, `/karya`, `/anggota`).
+ * Dilindungi sesi admin. Menyetujui item media pending di Firestore dan menyinkronkan snapshot publik.
  */
 export async function POST(
   req: NextRequest,
@@ -76,7 +77,7 @@ export async function POST(
           )
         : undefined;
 
-    const result = await approvePendingBlobSubmission(cleanId, {
+    const result = await approvePendingMediaSubmission(cleanId, {
       updatedCaption:
         typeof body?.updatedText === "string"
           ? body.updatedText
@@ -90,21 +91,22 @@ export async function POST(
         typeof body?.category === "string" ? body.category : undefined,
     });
 
+    await rebuildPublicSnapshot().catch(() => invalidatePublicDataCache());
     revalidateAllSubmissionPages();
 
     return NextResponse.json({
       ok: true,
       action: "approved",
       approvedItem: result.approvedItem,
-      remainingPending: result.pendingManifest.items.length,
+      remainingPending: result.remainingPending,
       message:
-        "Kiriman berhasil di-ACC, dipindahkan ke manifest.json utama, dan langsung tampil di halaman publik!",
+        "Kiriman berhasil di-ACC di Firebase Firestore dan langsung tampil di halaman publik!",
     });
   } catch (err) {
-    const message =
-      err instanceof Error
-        ? err.message
-        : "Gagal menyetujui (ACC) kiriman ke Vercel Blob.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    console.error("[api/submissions/[id]/approve] error:", err);
+    return NextResponse.json(
+      { ok: false, error: "Gagal menyetujui (ACC) kiriman di Firestore." },
+      { status: 500 }
+    );
   }
 }

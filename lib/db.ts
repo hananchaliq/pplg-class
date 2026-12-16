@@ -1,25 +1,47 @@
 import crypto from "node:crypto";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { ensureDatabaseSchema, getConfiguredDatabaseUrl } from "@/lib/db-schema";
-import { maskTimeCapsuleForPublic, sanitizeText, type SubmitPayload } from "@/lib/domain-logic";
 import {
-  DEFAULT_LOCAL_MEDIA_FALLBACK,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  runTransaction,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+  type Firestore,
+} from "firebase/firestore";
+import {
+  maskTimeCapsuleForPublic,
+  sanitizeText,
+  type SubmitPayload,
+} from "@/lib/domain-logic";
+import {
+  COLLECTIONS,
+  getFirebaseConfig,
+  getServerFirestore,
+  isFirebaseConfigured,
+  stripUndefinedDeep,
+} from "@/lib/firebase";
+import {
+  applyChannelFallbacks,
   applyYearbookMediaToStudents,
-  approvePendingBlobSubmission,
-  createPendingBlobSubmission,
-  deleteMediaFromBlob,
-  getMediaManifest,
-  isVercelBlobConfigured,
+  approvePendingMediaSubmission,
+  deleteBinaryMediaIfUnused,
+  deleteMediaItem,
+  extractMediaFileIdFromUrl,
   mediaItemToMomentRow,
+  mediaItemToPendingSubmission,
   mediaItemToWorkRow,
   parseImageDataUrl,
-  readPendingMediaManifest,
-  readRawMediaManifest,
-  rejectPendingBlobSubmission,
-  updateMediaItemInManifest,
-  uploadMediaToBlob,
-  writeMediaManifest,
-  type BlobClassRecords,
+  readAllMediaItemsFromFirestore,
+  rejectPendingMediaSubmission,
+  storeBinaryMediaInFirestore,
+  updateMediaItem,
+  uploadMediaToStore,
+  type MediaItem,
   type PendingSubmissionItem,
 } from "@/lib/media-store";
 import type {
@@ -46,9 +68,28 @@ export interface RawTimeCapsuleStoreRow {
   created_at?: string;
 }
 
-interface DatabaseSnapshot {
+export interface MaterializedPublicSnapshot {
+  version: 1;
+  updatedAt: number;
   students: StudentRow[];
   teachers: TeacherRow[];
+  mediaItems: MediaItem[];
+  dreams: DreamRow[];
+  dreamCheers: DreamCheerRow[];
+  memoryEntries: MemoryEntryRow[];
+  rawApprovedTimeCapsules: RawTimeCapsuleStoreRow[];
+  thanksList: ThanksRow[];
+  works: WorkRow[];
+  polls: PollWithOptions[];
+  settings: {
+    graduation_date: string;
+  };
+}
+
+interface FullFirestoreStore {
+  students: StudentRow[];
+  teachers: TeacherRow[];
+  mediaItems: MediaItem[];
   moments: MomentRow[];
   dreams: DreamRow[];
   dreamCheers: DreamCheerRow[];
@@ -67,81 +108,24 @@ interface DatabaseSnapshot {
   updatedAt: number;
 }
 
-const DEFAULT_GRADUATION_DATE = "2026-05-15T08:00:00+08:00";
-const PUBLIC_SNAPSHOT_CACHE_TTL_MS = 8000;
+export const DEFAULT_GRADUATION_DATE = "2027-05-15T08:00:00+08:00";
+const PUBLIC_SNAPSHOT_CACHE_TTL_MS = 10_000;
+const MATERIALIZED_SNAPSHOT_MAX_BYTES = 800_000;
+const PUBLIC_SNAPSHOT_DOC_ID = "public_snapshot";
 
-let publicSnapshotCache: {
-  data: DatabaseSnapshot;
+let publicSnapshotMemoryCache: {
+  data: MaterializedPublicSnapshot;
   expiresAt: number;
 } | null = null;
-let inFlightPublicSnapshot: Promise<DatabaseSnapshot> | null = null;
+let inFlightPublicSnapshot: Promise<{
+  snapshot: MaterializedPublicSnapshot | null;
+  dbConnected: boolean;
+  dbError: string | null;
+}> | null = null;
 
 export function invalidatePublicDataCache() {
-  publicSnapshotCache = null;
+  publicSnapshotMemoryCache = null;
   inFlightPublicSnapshot = null;
-}
-
-export function getSupabaseConfig(): {
-  url: string;
-  key: string;
-  configured: boolean;
-} {
-  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim();
-  const key = (
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    ""
-  ).trim();
-
-  const configured = Boolean(
-    url &&
-      key &&
-      url.startsWith("https://") &&
-      !url.includes("your-project-id") &&
-      !key.includes("your-supabase")
-  );
-
-  return { url, key, configured };
-}
-
-export function isSupabaseConfigured(): boolean {
-  return getSupabaseConfig().configured;
-}
-
-export function getSupabaseAdminClient(): SupabaseClient | null {
-  const { url, key, configured } = getSupabaseConfig();
-  if (!configured) return null;
-  return createClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: {
-      fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
-    },
-  });
-}
-
-/**
- * Buat UUID deterministik dari string ID apabila input belum berformat UUID standar.
- */
-export function toDeterministicUuid(input: string): string {
-  if (
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-      input
-    )
-  ) {
-    return input.toLowerCase();
-  }
-  const hash = crypto
-    .createHash("sha256")
-    .update(`xiipplg1:${input}`)
-    .digest("hex");
-  return [
-    hash.slice(0, 8),
-    hash.slice(8, 12),
-    `4${hash.slice(13, 16)}`,
-    `a${hash.slice(17, 20)}`,
-    hash.slice(20, 32),
-  ].join("-");
 }
 
 function deterministicSeedFromId(id: string): number {
@@ -150,32 +134,6 @@ function deterministicSeedFromId(id: string): number {
     h = (h * 31 + id.charCodeAt(i)) >>> 0;
   }
   return (h % 900) + 100;
-}
-
-function getDefaultBlobRecords(
-  existing?: Partial<BlobClassRecords>
-): BlobClassRecords {
-  return {
-    students: Array.isArray(existing?.students) ? existing.students : [],
-    teachers: Array.isArray(existing?.teachers) ? existing.teachers : [],
-    dreams: Array.isArray(existing?.dreams) ? existing.dreams : [],
-    dreamCheers: Array.isArray(existing?.dreamCheers)
-      ? existing.dreamCheers
-      : [],
-    memoryEntries: Array.isArray(existing?.memoryEntries)
-      ? existing.memoryEntries
-      : [],
-    rawTimeCapsules: Array.isArray(existing?.rawTimeCapsules)
-      ? existing.rawTimeCapsules
-      : [],
-    thanksList: Array.isArray(existing?.thanksList) ? existing.thanksList : [],
-    works: Array.isArray(existing?.works) ? existing.works : [],
-    polls: Array.isArray(existing?.polls) ? existing.polls : [],
-    settings: {
-      graduation_date:
-        existing?.settings?.graduation_date || DEFAULT_GRADUATION_DATE,
-    },
-  };
 }
 
 function mergeById<T extends { id: string }>(primary: T[], secondary: T[]): T[] {
@@ -189,600 +147,547 @@ function mergeById<T extends { id: string }>(primary: T[], secondary: T[]): T[] 
   return Array.from(map.values());
 }
 
-/**
- * Ambil seluruh media foto (Hero 3D, Yearbook / ID Card, Galeri, Karya) & data kelas
- * langsung dari Vercel Blob (manifest.json + pending-manifest.json) melalui lib/media-store.ts,
- * serta otomatis menginisialisasi / menyinkronkan data yang sudah ada ke `manifest.json` di Vercel Blob.
- */
-async function fetchAllFromStorage(options?: {
-  includePendingMedia?: boolean;
-  forceSyncToBlob?: boolean;
-}): Promise<DatabaseSnapshot> {
-  const canUsePublicCache =
-    !options?.includePendingMedia && !options?.forceSyncToBlob;
+function normalizeStudent(id: string, s: Record<string, unknown>): StudentRow {
+  const gender: StudentRow["gender"] = s.gender === "P" ? "P" : "L";
+  const isActive = s.is_active !== undefined ? Boolean(s.is_active) : true;
+  const railGroup = (s.rail_group ||
+    (!isActive ? "moved" : gender === "P" ? "P1" : "L")) as StudentRow["rail_group"];
+  return {
+    id,
+    slug: String(s.slug || id),
+    full_name: String(s.full_name || ""),
+    nickname: String(s.nickname || String(s.full_name || "").split(" ")[0] || ""),
+    gender,
+    is_active: isActive,
+    show_photo: s.show_photo !== undefined ? Boolean(s.show_photo) : true,
+    photo_url: String(s.photo_url || ""),
+    bio: String(s.bio || ""),
+    tags: Array.isArray(s.tags) ? s.tags.map(String) : [],
+    links: Array.isArray(s.links)
+      ? (s.links as Array<{ label?: unknown; href?: unknown }>)
+          .map((l) => ({
+            label: String(l?.label || ""),
+            href: String(l?.href || ""),
+          }))
+          .filter((l) => l.label && l.href)
+      : [],
+    tone: (Number(s.tone || 1) as 1 | 2 | 3 | 4 | 5),
+    rail_group: railGroup,
+    sort_order: Number(s.sort_order ?? 0),
+  };
+}
 
-  if (canUsePublicCache) {
-    if (publicSnapshotCache && publicSnapshotCache.expiresAt > Date.now()) {
-      return publicSnapshotCache.data;
-    }
-    if (inFlightPublicSnapshot) {
-      return inFlightPublicSnapshot;
-    }
-  }
+function normalizeTeacher(id: string, t: Record<string, unknown>): TeacherRow {
+  const rawGrp = String(t.grp || "kejuruan");
+  const grp: TeacherRow["grp"] =
+    rawGrp === "agama" || rawGrp === "akademik" || rawGrp === "kejuruan"
+      ? rawGrp
+      : "kejuruan";
+  return {
+    id,
+    full_name: String(t.full_name || ""),
+    title: String(t.title || ""),
+    grp,
+    is_homeroom: Boolean(t.is_homeroom ?? false),
+    photo_url: String(t.photo_url || ""),
+    message: String(t.message || ""),
+    tone: (Number(t.tone || 1) as 1 | 2 | 3 | 4 | 5),
+    sort_order: Number(t.sort_order ?? 0),
+  };
+}
 
-  const runFetch = async (): Promise<DatabaseSnapshot> => {
-  const rawManifestRes = await readRawMediaManifest({
-    forceRefresh: options?.forceSyncToBlob,
-  });
+function normalizeStatus(raw: unknown, fallback: ContentStatus = "approved"): ContentStatus {
+  const s = String(raw || fallback);
+  if (s === "pending" || s === "approved" || s === "rejected") return s;
+  return fallback;
+}
 
-  const [mediaRes, pendingRes] = await Promise.all([
-    getMediaManifest({
-      includePending: options?.includePendingMedia ?? false,
-      includeFallbackIfEmpty: !options?.includePendingMedia,
-      preloadedManifest: rawManifestRes,
-    }),
-    options?.includePendingMedia
-      ? readPendingMediaManifest()
-      : Promise.resolve({
-          manifest: { version: 1 as const, updatedAt: "", items: [] },
-          storage: "vercel-blob" as const,
-        }),
+async function readFullCollectionsFromFirestore(
+  db: Firestore
+): Promise<FullFirestoreStore> {
+  const [
+    stuSnap,
+    teaSnap,
+    mediaItems,
+    drmSnap,
+    chrSnap,
+    memSnap,
+    capSnap,
+    thkSnap,
+    wrkSnap,
+    polSnap,
+    setSnap,
+  ] = await Promise.all([
+    getDocs(collection(db, COLLECTIONS.students)),
+    getDocs(collection(db, COLLECTIONS.teachers)),
+    readAllMediaItemsFromFirestore(),
+    getDocs(collection(db, COLLECTIONS.dreams)),
+    getDocs(collection(db, COLLECTIONS.dreamCheers)),
+    getDocs(collection(db, COLLECTIONS.memoryEntries)),
+    getDocs(collection(db, COLLECTIONS.timeCapsules)),
+    getDocs(collection(db, COLLECTIONS.thanks)),
+    getDocs(collection(db, COLLECTIONS.works)),
+    getDocs(collection(db, COLLECTIONS.polls)),
+    getDoc(doc(db, COLLECTIONS.siteSettings, "main")),
   ]);
 
-  const blobRecords = getDefaultBlobRecords(rawManifestRes.manifest.records);
+  const rawStudents = stuSnap.docs
+    .map((d) => normalizeStudent(d.id, d.data() as Record<string, unknown>))
+    .sort((a, b) => a.sort_order - b.sort_order);
+  const students = applyYearbookMediaToStudents(rawStudents, mediaItems);
+  const studentMap = new Map(students.map((s) => [s.id, s]));
 
-  const blobMomentItems = mediaRes.items.filter(
+  const teachers = teaSnap.docs
+    .map((d) => normalizeTeacher(d.id, d.data() as Record<string, unknown>))
+    .sort(
+      (a, b) =>
+        (b.is_homeroom ? 1 : 0) - (a.is_homeroom ? 1 : 0) ||
+        a.sort_order - b.sort_order
+    );
+
+  const momentMedia = mediaItems.filter(
     (item) =>
       item.channel === "hero3d" ||
       item.channel === "yearbook" ||
       item.channel === "gallery" ||
       item.channel === "students"
   );
-  const blobMoments: MomentRow[] = blobMomentItems.map(mediaItemToMomentRow);
+  const moments = momentMedia.map(mediaItemToMomentRow);
 
-  const blobKaryaItems = mediaRes.items.filter(
-    (item) => item.channel === "karya"
-  );
-  const blobWorksFromItems: WorkRow[] = blobKaryaItems.map(mediaItemToWorkRow);
-  const combinedBlobWorks = mergeById(blobWorksFromItems, blobRecords.works);
+  const pendingSubmissions = mediaItems
+    .filter((item) => item.status === "pending")
+    .map(mediaItemToPendingSubmission);
 
-  const syncedBlobStudents = applyYearbookMediaToStudents(
-    blobRecords.students,
-    mediaRes.items
-  );
+  const dreamCheers: DreamCheerRow[] = chrSnap.docs
+    .map((d) => {
+      const c = d.data() as Record<string, unknown>;
+      return {
+        id: d.id,
+        dream_id: String(c.dream_id || ""),
+        author_name: String(c.author_name || ""),
+        message: String(c.message || ""),
+        status: normalizeStatus(c.status, "approved"),
+        created_at: typeof c.created_at === "string" ? c.created_at : undefined,
+      };
+    })
+    .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
 
-  const supabase = getSupabaseAdminClient();
-  if (!supabase) {
-    // Jika Vercel Blob sudah terhubung namun manifest.json belum dibuat di store, otomatis buat manifest.json
-    if (
-      isVercelBlobConfigured() &&
-      (!rawManifestRes.existsInBlob || options?.forceSyncToBlob)
-    ) {
-      const initialItems =
-        rawManifestRes.manifest.items.length > 0
-          ? rawManifestRes.manifest.items
-          : DEFAULT_LOCAL_MEDIA_FALLBACK;
-      await writeMediaManifest(initialItems, blobRecords).catch(() => {});
-    }
-
+  const dreams: DreamRow[] = drmSnap.docs.map((d) => {
+    const raw = d.data() as Record<string, unknown>;
+    const stuId = String(raw.student_id || d.id);
+    const stu = studentMap.get(stuId);
+    const fallbackName = String(raw.student_name || "");
     return {
-      students: syncedBlobStudents,
-      teachers: blobRecords.teachers,
-      moments: blobMoments,
-      dreams: blobRecords.dreams,
-      dreamCheers: blobRecords.dreamCheers,
-      memoryEntries: blobRecords.memoryEntries,
-      rawTimeCapsules: blobRecords.rawTimeCapsules,
-      thanksList: blobRecords.thanksList,
-      works: combinedBlobWorks,
-      polls: blobRecords.polls,
-      pendingSubmissions: pendingRes.manifest.items,
-      settings: blobRecords.settings,
-      dbConnected: true,
-      missingTables: false,
-      dbError: null,
-      updatedAt: Date.now(),
+      id: d.id,
+      student_id: stuId,
+      student_name: stu?.full_name || fallbackName,
+      student_nickname:
+        stu?.nickname ||
+        String(raw.student_nickname || fallbackName.split(" ")[0] || ""),
+      dream: String(raw.dream || ""),
+      reason: String(raw.reason || ""),
+      paper_color: String(raw.paper_color || "#FFF7D6"),
+      status: normalizeStatus(raw.status, "approved"),
+      cheers: dreamCheers.filter(
+        (c) => c.dream_id === d.id && c.status === "approved"
+      ),
     };
-  }
+  });
 
-  if (getConfiguredDatabaseUrl()) {
-    await ensureDatabaseSchema();
-  }
-
-  try {
-    const [
-      stuRes,
-      teaRes,
-      drmRes,
-      chrRes,
-      memRes,
-      capRes,
-      thkRes,
-      wrkRes,
-      polRes,
-      optRes,
-      votRes,
-      setRes,
-    ] = await Promise.all([
-      supabase
-        .from("students")
-        .select("*")
-        .order("sort_order", { ascending: true }),
-      supabase
-        .from("teachers")
-        .select("*")
-        .order("sort_order", { ascending: true }),
-      supabase
-        .from("dreams")
-        .select("*")
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("dream_cheers")
-        .select("*")
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("memory_entries")
-        .select("*")
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("time_capsules")
-        .select("*")
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("thanks")
-        .select("*")
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("works")
-        .select("*")
-        .order("created_at", { ascending: false }),
-      supabase.from("polls").select("*").order("created_at", { ascending: true }),
-      supabase.from("poll_options").select("*"),
-      supabase.from("poll_votes").select("*"),
-      supabase.from("site_settings").select("*").limit(1).maybeSingle(),
-    ]);
-
-    const firstError =
-      stuRes.error ||
-      teaRes.error ||
-      drmRes.error ||
-      chrRes.error ||
-      memRes.error ||
-      capRes.error ||
-      thkRes.error ||
-      wrkRes.error ||
-      polRes.error ||
-      optRes.error ||
-      votRes.error;
-
-    if (firstError) {
-      if (
-        isVercelBlobConfigured() &&
-        (!rawManifestRes.existsInBlob || options?.forceSyncToBlob)
-      ) {
-        const initialItems =
-          rawManifestRes.manifest.items.length > 0
-            ? rawManifestRes.manifest.items
-            : DEFAULT_LOCAL_MEDIA_FALLBACK;
-        await writeMediaManifest(initialItems, blobRecords).catch(() => {});
-      }
-
+  const memoryEntries: MemoryEntryRow[] = memSnap.docs
+    .map((d) => {
+      const m = d.data() as Record<string, unknown>;
       return {
-        students: syncedBlobStudents,
-        teachers: blobRecords.teachers,
-        moments: blobMoments,
-        dreams: blobRecords.dreams,
-        dreamCheers: blobRecords.dreamCheers,
-        memoryEntries: blobRecords.memoryEntries,
-        rawTimeCapsules: blobRecords.rawTimeCapsules,
-        thanksList: blobRecords.thanksList,
-        works: combinedBlobWorks,
-        polls: blobRecords.polls,
-        pendingSubmissions: pendingRes.manifest.items,
-        settings: blobRecords.settings,
-        dbConnected: true,
-        missingTables: false,
-        dbError: null,
-        updatedAt: Date.now(),
-      };
-    }
-
-    const sbStudents: StudentRow[] = (stuRes.data ?? []).map((s) => ({
-      id: String(s.id),
-      slug: String(s.slug || ""),
-      full_name: String(s.full_name || ""),
-      nickname: String(s.nickname || s.full_name?.split(" ")[0] || ""),
-      gender: (s.gender === "P" ? "P" : "L") as StudentRow["gender"],
-      is_active: Boolean(s.is_active ?? true),
-      show_photo: Boolean(s.show_photo ?? true),
-      photo_url: String(s.photo_url || ""),
-      bio: String(s.bio || ""),
-      tags: Array.isArray(s.tags) ? s.tags.map(String) : [],
-      links: Array.isArray(s.links) ? s.links : [],
-      tone: Number(s.tone || 1) as 1 | 2 | 3 | 4 | 5,
-      rail_group: (s.rail_group ||
-        (s.is_active === false
-          ? "moved"
-          : s.gender === "P"
-            ? "P1"
-            : "L")) as StudentRow["rail_group"],
-      sort_order: Number(s.sort_order ?? 0),
-    }));
-
-    const mergedRawStudents = mergeById(blobRecords.students, sbStudents);
-    const students = applyYearbookMediaToStudents(
-      mergedRawStudents,
-      mediaRes.items
-    );
-    const studentMap = new Map(students.map((s) => [s.id, s]));
-
-    const sbTeachers: TeacherRow[] = (teaRes.data ?? []).map((t) => ({
-      id: String(t.id),
-      full_name: String(t.full_name || ""),
-      title: String(t.title || ""),
-      grp: (t.grp || "kejuruan") as TeacherRow["grp"],
-      is_homeroom: Boolean(t.is_homeroom ?? false),
-      photo_url: String(t.photo_url || ""),
-      message: String(t.message || ""),
-      tone: Number(t.tone || 1) as 1 | 2 | 3 | 4 | 5,
-      sort_order: Number(t.sort_order ?? 0),
-    }));
-    const teachers = mergeById(blobRecords.teachers, sbTeachers);
-
-    const sbDreamCheers: DreamCheerRow[] = (chrRes.data ?? []).map((c) => ({
-      id: String(c.id),
-      dream_id: String(c.dream_id || ""),
-      author_name: String(c.sender_name || c.author_name || ""),
-      message: String(c.message || ""),
-      status: (c.status || "approved") as ContentStatus,
-      created_at: c.created_at ? String(c.created_at) : undefined,
-    }));
-    const dreamCheers = mergeById(blobRecords.dreamCheers, sbDreamCheers);
-
-    const sbDreams: DreamRow[] = (drmRes.data ?? []).map((d) => {
-      const stu = d.student_id
-        ? studentMap.get(String(d.student_id))
-        : undefined;
-      const authorFallback = String(d.author_name || "");
-      return {
-        id: String(d.id),
-        student_id: String(d.student_id || d.id),
-        student_name: stu?.full_name || authorFallback || "",
-        student_nickname:
-          stu?.nickname || authorFallback.split(" ")[0] || "",
-        dream: String(d.dream_title ?? d.dream ?? ""),
-        reason: String(d.reason ?? ""),
-        paper_color: String(d.pin_color ?? d.paper_color ?? "#FFF7D6"),
-        status: (d.status || "approved") as ContentStatus,
-        cheers: dreamCheers.filter(
-          (c) => c.dream_id === String(d.id) && c.status === "approved"
-        ),
-      };
-    });
-    const dreams = mergeById(blobRecords.dreams, sbDreams);
-
-    const sbMemories: MemoryEntryRow[] = (memRes.data ?? []).map((m) => {
-      const idStr = String(m.id);
-      return {
-        id: idStr,
+        id: d.id,
         student_id: String(m.student_id || ""),
         author_name: String(m.author_name || ""),
         message: String(m.message || ""),
-        decor_seed: Number(m.decor_seed ?? deterministicSeedFromId(idStr)),
-        status: (m.status || "pending") as ContentStatus,
-        created_at: m.created_at ? String(m.created_at) : undefined,
+        decor_seed: Number(m.decor_seed ?? deterministicSeedFromId(d.id)),
+        status: normalizeStatus(m.status, "pending"),
+        created_at: typeof m.created_at === "string" ? m.created_at : undefined,
       };
-    });
-    const memoryEntries = mergeById(blobRecords.memoryEntries, sbMemories);
+    })
+    .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
 
-    const sbCapsules: RawTimeCapsuleStoreRow[] = (capRes.data ?? []).map(
-      (c) => ({
-        id: String(c.id),
+  const rawTimeCapsules: RawTimeCapsuleStoreRow[] = capSnap.docs
+    .map((d) => {
+      const c = d.data() as Record<string, unknown>;
+      return {
+        id: d.id,
         author_name: String(c.author_name || ""),
-        recipient_label: String(c.recipient_label || ""),
+        recipient_label: String(c.recipient_label || "Untuk Kelas XII PPLG 1"),
         message: String(c.message || ""),
         unlock_at: String(c.unlock_at || new Date().toISOString()),
-        status: (c.status || "pending") as ContentStatus,
-        created_at: c.created_at ? String(c.created_at) : undefined,
-      })
-    );
-    const rawTimeCapsules = mergeById(
-      blobRecords.rawTimeCapsules,
-      sbCapsules
-    );
+        status: normalizeStatus(c.status, "pending"),
+        created_at: typeof c.created_at === "string" ? c.created_at : undefined,
+      };
+    })
+    .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
 
-    const sbThanks: ThanksRow[] = (thkRes.data ?? []).map((th) => ({
-      id: String(th.id),
-      from_name: String(th.author_name ?? th.from_name ?? ""),
-      to_name: String(th.to_target ?? th.to_name ?? ""),
-      message: String(th.message || ""),
-      status: (th.status || "pending") as ContentStatus,
-      created_at: th.created_at ? String(th.created_at) : undefined,
+  const thanksList: ThanksRow[] = thkSnap.docs
+    .map((d) => {
+      const th = d.data() as Record<string, unknown>;
+      return {
+        id: d.id,
+        from_name: String(th.from_name || ""),
+        to_name: String(th.to_name || ""),
+        message: String(th.message || ""),
+        status: normalizeStatus(th.status, "pending"),
+        created_at: typeof th.created_at === "string" ? th.created_at : undefined,
+      };
+    })
+    .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
+
+  const standaloneWorks: WorkRow[] = wrkSnap.docs.map((d) => {
+    const w = d.data() as Record<string, unknown>;
+    const stuId = String(w.student_id || "");
+    const stu = studentMap.get(stuId);
+    return {
+      id: d.id,
+      student_id: stuId,
+      student_name: stu?.full_name || String(w.student_name || ""),
+      title: String(w.title || ""),
+      description: String(w.description || ""),
+      tags: Array.isArray(w.tags) ? w.tags.map(String) : [],
+      image_url: String(w.image_url || ""),
+      demo_url: String(w.demo_url || ""),
+      repo_url: String(w.repo_url || ""),
+      status: normalizeStatus(w.status, "approved"),
+    };
+  });
+  const worksFromMedia = mediaItems
+    .filter((item) => item.channel === "karya")
+    .map(mediaItemToWorkRow);
+  const works = mergeById(worksFromMedia, standaloneWorks);
+
+  const polls: PollWithOptions[] = polSnap.docs.map((d) => {
+    const p = d.data() as Record<string, unknown>;
+    const rawOpts = Array.isArray(p.options)
+      ? (p.options as Array<Record<string, unknown>>)
+      : [];
+    const options = rawOpts.map((o) => ({
+      id: String(o.id || ""),
+      poll_id: d.id,
+      label: String(o.label || ""),
+      votes: Math.max(0, Number(o.votes ?? 0)),
     }));
-    const thanksList = mergeById(blobRecords.thanksList, sbThanks);
-
-    const sbWorks: WorkRow[] = (wrkRes.data ?? []).map((w) => {
-      const stu = studentMap.get(String(w.student_id));
-      return {
-        id: String(w.id),
-        student_id: String(w.student_id),
-        student_name: stu?.full_name ?? "",
-        title: String(w.title || ""),
-        description: String(w.description || ""),
-        tags: Array.isArray(w.tags) ? w.tags.map(String) : [],
-        image_url: String(w.image_url || ""),
-        demo_url: String(w.demo_url || ""),
-        repo_url: String(w.repo_url || ""),
-        status: (w.status || "approved") as ContentStatus,
-      };
-    });
-    const works = mergeById(combinedBlobWorks, sbWorks);
-
-    const voteRows = votRes.data ?? [];
-    const optionRows = optRes.data ?? [];
-    const pollRows = polRes.data ?? [];
-
-    const sbPolls: PollWithOptions[] = pollRows.map((p) => {
-      const pid = String(p.id);
-      const opts = optionRows
-        .filter((o) => String(o.poll_id) === pid)
-        .map((o) => {
-          const oid = String(o.id);
-          const countFromVotes = voteRows.filter(
-            (v) => String(v.option_id) === oid
-          ).length;
-          const countFromCol = Number(o.votes_count ?? 0);
-          const count = Math.max(countFromVotes, countFromCol);
-          return {
-            id: oid,
-            poll_id: pid,
-            label: String(o.label || ""),
-            votes: count,
-          };
-        });
-      const totalVotes = opts.reduce((acc, o) => acc + o.votes, 0);
-      return {
-        id: pid,
-        question: String(p.question || ""),
-        is_open: Boolean(p.is_open ?? true),
-        options: opts,
-        total_votes: totalVotes,
-      };
-    });
-    const polls = mergeById(blobRecords.polls, sbPolls);
-
-    const rawSetData = setRes.data as Record<string, unknown> | null;
-    const gradDateFromDb =
-      blobRecords.settings.graduation_date !== DEFAULT_GRADUATION_DATE
-        ? blobRecords.settings.graduation_date
-        : (typeof rawSetData?.graduation_date === "string" &&
-          rawSetData.graduation_date
-            ? rawSetData.graduation_date
-            : (rawSetData?.value as { graduation_date?: string } | null)
-                ?.graduation_date) || DEFAULT_GRADUATION_DATE;
-
-    // Otomatis sinkronkan data siswa, guru, cita-cita, dan rekaman kelas ke manifest.json di Vercel Blob
-    // bila manifest.json belum ada di Vercel Blob atau bila ada data baru dari database yang belum tercatat di Blob.
-    const needsAutoBlobSync =
-      isVercelBlobConfigured() &&
-      (options?.forceSyncToBlob ||
-        !rawManifestRes.existsInBlob ||
-        blobRecords.students.length < students.length ||
-        blobRecords.dreams.length < dreams.length ||
-        blobRecords.teachers.length < teachers.length);
-
-    if (needsAutoBlobSync) {
-      const syncedRecords: BlobClassRecords = {
-        students,
-        teachers,
-        dreams,
-        dreamCheers,
-        memoryEntries,
-        rawTimeCapsules,
-        thanksList,
-        works,
-        polls,
-        settings: {
-          graduation_date: gradDateFromDb,
-        },
-      };
-      const itemsToPersist =
-        rawManifestRes.manifest.items.length > 0
-          ? rawManifestRes.manifest.items
-          : DEFAULT_LOCAL_MEDIA_FALLBACK;
-      await writeMediaManifest(itemsToPersist, syncedRecords).catch(() => {});
-    }
-
+    const totalVotes = options.reduce((acc, o) => acc + o.votes, 0);
     return {
-      students,
-      teachers,
-      moments: blobMoments,
-      dreams,
-      dreamCheers,
-      memoryEntries,
-      rawTimeCapsules,
-      thanksList,
-      works,
-      polls,
-      pendingSubmissions: pendingRes.manifest.items,
-      settings: {
-        graduation_date: gradDateFromDb,
-      },
-      dbConnected: true,
-      missingTables: false,
-      dbError: null,
-      updatedAt: Date.now(),
+      id: d.id,
+      question: String(p.question || ""),
+      is_open: p.is_open !== undefined ? Boolean(p.is_open) : true,
+      options,
+      total_votes: totalVotes,
     };
-  } catch {
-    return {
-      students: syncedBlobStudents,
-      teachers: blobRecords.teachers,
-      moments: blobMoments,
-      dreams: blobRecords.dreams,
-      dreamCheers: blobRecords.dreamCheers,
-      memoryEntries: blobRecords.memoryEntries,
-      rawTimeCapsules: blobRecords.rawTimeCapsules,
-      thanksList: blobRecords.thanksList,
-      works: combinedBlobWorks,
-      polls: blobRecords.polls,
-      pendingSubmissions: pendingRes.manifest.items,
-      settings: blobRecords.settings,
-      dbConnected: true,
-      missingTables: false,
-      dbError: null,
-      updatedAt: Date.now(),
-    };
-  }
+  });
+
+  const setData = setSnap.exists()
+    ? (setSnap.data() as Record<string, unknown>)
+    : null;
+  const graduationDate =
+    typeof setData?.graduation_date === "string" && setData.graduation_date
+      ? setData.graduation_date
+      : DEFAULT_GRADUATION_DATE;
+
+  return {
+    students,
+    teachers,
+    mediaItems,
+    moments,
+    dreams,
+    dreamCheers,
+    memoryEntries,
+    rawTimeCapsules,
+    thanksList,
+    works,
+    polls,
+    pendingSubmissions,
+    settings: {
+      graduation_date: graduationDate,
+    },
+    dbConnected: true,
+    missingTables: false,
+    dbError: null,
+    updatedAt: Date.now(),
   };
+}
 
-  if (!canUsePublicCache) {
-    return runFetch();
+export function buildMaterializedSnapshot(
+  store: FullFirestoreStore
+): MaterializedPublicSnapshot {
+  const approvedMedia = store.mediaItems.filter((m) => m.status === "approved");
+  const approvedCheers = store.dreamCheers.filter((c) => c.status === "approved");
+  const approvedDreams = store.dreams
+    .filter((d) => d.status === "approved")
+    .map((d) => ({
+      ...d,
+      cheers: approvedCheers.filter((c) => c.dream_id === d.id),
+    }));
+
+  return {
+    version: 1,
+    updatedAt: Date.now(),
+    students: store.students,
+    teachers: store.teachers,
+    mediaItems: approvedMedia,
+    dreams: approvedDreams,
+    dreamCheers: approvedCheers,
+    memoryEntries: store.memoryEntries.filter((m) => m.status === "approved"),
+    rawApprovedTimeCapsules: store.rawTimeCapsules.filter(
+      (c) => c.status === "approved"
+    ),
+    thanksList: store.thanksList.filter((t) => t.status === "approved"),
+    works: store.works.filter((w) => w.status === "approved"),
+    polls: store.polls,
+    settings: store.settings,
+  };
+}
+
+/**
+ * Bangun ulang dokumen snapshot terpublikasi (`system/public_snapshot`) agar halaman publik
+ * hanya memakai 1 read Firestore per cold-load (hemat kuota Spark 50.000 read/hari).
+ */
+export async function rebuildPublicSnapshot(): Promise<MaterializedPublicSnapshot> {
+  const db = await getServerFirestore();
+  const full = await readFullCollectionsFromFirestore(db);
+  const snapshot = buildMaterializedSnapshot(full);
+
+  const payloadSize = Buffer.byteLength(JSON.stringify(snapshot), "utf8");
+  const snapRef = doc(db, COLLECTIONS.system, PUBLIC_SNAPSHOT_DOC_ID);
+  if (payloadSize <= MATERIALIZED_SNAPSHOT_MAX_BYTES) {
+    await setDoc(snapRef, stripUndefinedDeep(snapshot));
+  } else {
+    // Jika suatu saat koleksi teks melampaui 800KB, hapus cache doc agar fallback ke koleksi langsung
+    await deleteDoc(snapRef).catch(() => {});
   }
 
-  inFlightPublicSnapshot = runFetch()
-    .then((snapshot) => {
-      publicSnapshotCache = {
+  publicSnapshotMemoryCache = {
+    data: snapshot,
+    expiresAt: Date.now() + PUBLIC_SNAPSHOT_CACHE_TTL_MS,
+  };
+  return snapshot;
+}
+
+async function syncPublicSnapshotOrInvalidate(): Promise<void> {
+  try {
+    await rebuildPublicSnapshot();
+  } catch {
+    invalidatePublicDataCache();
+    try {
+      const db = await getServerFirestore();
+      await deleteDoc(doc(db, COLLECTIONS.system, PUBLIC_SNAPSHOT_DOC_ID));
+    } catch {
+      // Abaikan jika Firestore sementara tidak dapat diakses
+    }
+  }
+}
+
+async function loadPublicSnapshot(options?: {
+  bypassMemoryCache?: boolean;
+  rebuildFromCollections?: boolean;
+}): Promise<{
+  snapshot: MaterializedPublicSnapshot | null;
+  dbConnected: boolean;
+  dbError: string | null;
+}> {
+  const bypassMemory = Boolean(
+    options?.bypassMemoryCache || options?.rebuildFromCollections
+  );
+  if (!isFirebaseConfigured()) {
+    const cfg = getFirebaseConfig();
+    return {
+      snapshot: null,
+      dbConnected: false,
+      dbError: `Firebase Firestore belum dikonfigurasi. Lengkapi variabel: ${cfg.missingKeys.join(", ")}.`,
+    };
+  }
+
+  if (
+    !bypassMemory &&
+    publicSnapshotMemoryCache &&
+    publicSnapshotMemoryCache.expiresAt > Date.now()
+  ) {
+    return {
+      snapshot: publicSnapshotMemoryCache.data,
+      dbConnected: true,
+      dbError: null,
+    };
+  }
+
+  if (!bypassMemory && inFlightPublicSnapshot) {
+    return inFlightPublicSnapshot;
+  }
+
+  const runner = (async () => {
+    try {
+      const db = await getServerFirestore();
+      let snapshot: MaterializedPublicSnapshot | null = null;
+
+      if (!options?.rebuildFromCollections) {
+        const snapDoc = await getDoc(
+          doc(db, COLLECTIONS.system, PUBLIC_SNAPSHOT_DOC_ID)
+        );
+        if (snapDoc.exists()) {
+          snapshot = snapDoc.data() as MaterializedPublicSnapshot;
+        }
+      }
+
+      if (!snapshot) {
+        const full = await readFullCollectionsFromFirestore(db);
+        snapshot = buildMaterializedSnapshot(full);
+        const payloadSize = Buffer.byteLength(JSON.stringify(snapshot), "utf8");
+        if (payloadSize <= MATERIALIZED_SNAPSHOT_MAX_BYTES) {
+          await setDoc(
+            doc(db, COLLECTIONS.system, PUBLIC_SNAPSHOT_DOC_ID),
+            stripUndefinedDeep(snapshot)
+          ).catch(() => {});
+        }
+      }
+
+      publicSnapshotMemoryCache = {
         data: snapshot,
         expiresAt: Date.now() + PUBLIC_SNAPSHOT_CACHE_TTL_MS,
       };
-      return snapshot;
-    })
-    .finally(() => {
-      inFlightPublicSnapshot = null;
-    });
+      return { snapshot, dbConnected: true, dbError: null };
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Gagal membaca data dari Firebase Cloud Firestore.";
+      return { snapshot: null, dbConnected: false, dbError: message };
+    }
+  })();
 
+  if (bypassMemory) return runner;
+
+  inFlightPublicSnapshot = runner.finally(() => {
+    inFlightPublicSnapshot = null;
+  });
   return inFlightPublicSnapshot;
 }
 
 /**
- * Paksa sinkronisasi penuh seluruh data siswa, cita-cita, guru, dan media ke manifest.json di Vercel Blob.
+ * Ambil seluruh data publik berstatus 'approved' dari Firebase Cloud Firestore.
+ * Pesan Kapsul Waktu selalu di-mask secara dinamis di server bila `unlock_at > now`.
  */
-export async function syncAllDataToVercelBlob() {
-  const snapshot = await fetchAllFromStorage({
-    includePendingMedia: true,
-    forceSyncToBlob: true,
-  });
-  const raw = await readRawMediaManifest();
-  const syncedRecords: BlobClassRecords = {
-    students: snapshot.students,
-    teachers: snapshot.teachers,
-    dreams: snapshot.dreams,
-    dreamCheers: snapshot.dreamCheers,
-    memoryEntries: snapshot.memoryEntries,
-    rawTimeCapsules: snapshot.rawTimeCapsules,
-    thanksList: snapshot.thanksList,
-    works: snapshot.works,
-    polls: snapshot.polls,
-    settings: snapshot.settings,
-  };
-  const itemsToPersist =
-    raw.manifest.items.length > 0
-      ? raw.manifest.items
-      : DEFAULT_LOCAL_MEDIA_FALLBACK;
-  const saved = await writeMediaManifest(itemsToPersist, syncedRecords);
-  invalidatePublicDataCache();
-  return saved;
-}
-
-/**
- * Ambil semua data publik yang sudah berstatus 'approved' dari Vercel Blob (manifest.json).
- */
-export async function getPublicAppData(bypassCache = false) {
-  if (bypassCache) {
+export async function getPublicAppData(
+  bypassCache: boolean | { bypassMemoryCache?: boolean; rebuildFromCollections?: boolean } = false
+) {
+  const opts =
+    typeof bypassCache === "boolean"
+      ? { bypassMemoryCache: bypassCache, rebuildFromCollections: bypassCache }
+      : bypassCache;
+  if (opts.rebuildFromCollections) {
     invalidatePublicDataCache();
   }
-  const store = await fetchAllFromStorage();
+
+  const { snapshot, dbConnected, dbError } = await loadPublicSnapshot(opts);
+  if (!snapshot) {
+    return {
+      students: [] as StudentRow[],
+      teachers: [] as TeacherRow[],
+      moments: [] as MomentRow[],
+      dreams: [] as DreamRow[],
+      memoryEntries: [] as MemoryEntryRow[],
+      timeCapsules: [] as TimeCapsuleRow[],
+      thanksList: [] as ThanksRow[],
+      works: [] as WorkRow[],
+      polls: [] as PollWithOptions[],
+      settings: { graduation_date: DEFAULT_GRADUATION_DATE },
+      firebaseConnected: false,
+      supabaseConnected: false,
+      dbConnected,
+      missingTables: false,
+      dbError,
+      updatedAt: Date.now(),
+    };
+  }
+
   const nowMs = Date.now();
+  const resolvedMedia = applyChannelFallbacks(snapshot.mediaItems, {
+    includeFallbackIfEmpty: true,
+  });
+  const moments = resolvedMedia.items
+    .filter(
+      (item) =>
+        item.channel === "hero3d" ||
+        item.channel === "yearbook" ||
+        item.channel === "gallery" ||
+        item.channel === "students"
+    )
+    .map(mediaItemToMomentRow);
 
-  const approvedCheers = store.dreamCheers.filter(
-    (c) => c.status === "approved"
-  );
-  const dreamsWithCheers: DreamRow[] = store.dreams
-    .filter((d) => d.status === "approved")
-    .map((d) => {
-      const stu = store.students.find((s) => s.id === d.student_id);
-      return {
-        ...d,
-        student_name: stu?.full_name || d.student_name || "",
-        student_nickname: stu?.nickname || d.student_nickname || "",
-        cheers: approvedCheers.filter((c) => c.dream_id === d.id),
-      };
-    });
+  const students = applyYearbookMediaToStudents(
+    snapshot.students,
+    resolvedMedia.items
+  ).sort((a, b) => a.sort_order - b.sort_order);
 
-  const maskedCapsules: TimeCapsuleRow[] = store.rawTimeCapsules
-    .filter((c) => c.status === "approved")
-    .map((c) => maskTimeCapsuleForPublic(c, nowMs));
-
-  const approvedWorks: WorkRow[] = store.works
-    .filter((w) => w.status === "approved")
-    .map((w) => {
-      const stu = store.students.find((s) => s.id === w.student_id);
-      return {
-        ...w,
-        student_name: stu?.full_name || w.student_name || "",
-      };
-    });
-
-  const sortedStudents = [...store.students].sort(
-    (a, b) => a.sort_order - b.sort_order
-  );
-  const sortedTeachers = [...store.teachers].sort(
+  const teachers = [...snapshot.teachers].sort(
     (a, b) =>
       (b.is_homeroom ? 1 : 0) - (a.is_homeroom ? 1 : 0) ||
       a.sort_order - b.sort_order
   );
 
+  const maskedCapsules: TimeCapsuleRow[] = snapshot.rawApprovedTimeCapsules.map(
+    (c) => maskTimeCapsuleForPublic(c, nowMs)
+  );
+
+  const studentById = new Map(students.map((s) => [s.id, s]));
+  const works = snapshot.works.map((w) => {
+    const stu = studentById.get(w.student_id);
+    return {
+      ...w,
+      student_name: stu?.full_name || w.student_name || "",
+    };
+  });
+
+  const dreams = snapshot.dreams.map((d) => {
+    const stu = studentById.get(d.student_id);
+    return {
+      ...d,
+      student_name: stu?.full_name || d.student_name || "",
+      student_nickname: stu?.nickname || d.student_nickname || "",
+    };
+  });
+
   return {
-    students: sortedStudents,
-    teachers: sortedTeachers,
-    moments: store.moments.filter((m) => m.status === "approved"),
-    dreams: dreamsWithCheers,
-    memoryEntries: store.memoryEntries.filter((m) => m.status === "approved"),
+    students,
+    teachers,
+    moments,
+    dreams,
+    memoryEntries: snapshot.memoryEntries,
     timeCapsules: maskedCapsules,
-    thanksList: store.thanksList.filter((t) => t.status === "approved"),
-    works: approvedWorks,
-    polls: store.polls,
-    settings: store.settings,
-    supabaseConnected: store.dbConnected,
-    dbConnected: store.dbConnected,
-    missingTables: store.missingTables,
-    dbError: store.dbError,
-    updatedAt: store.updatedAt,
+    thanksList: snapshot.thanksList,
+    works,
+    polls: snapshot.polls,
+    settings: snapshot.settings,
+    firebaseConnected: true,
+    supabaseConnected: true,
+    dbConnected: true,
+    missingTables: false,
+    dbError: null,
+    updatedAt: snapshot.updatedAt,
   };
 }
 
 /**
- * Perbarui records di manifest.json Vercel Blob.
- */
-async function mutateBlobClassRecords(
-  mutator: (records: BlobClassRecords) => void
-): Promise<BlobClassRecords> {
-  const { manifest } = await readRawMediaManifest();
-  const records = getDefaultBlobRecords(manifest.records);
-  mutator(records);
-  await writeMediaManifest(manifest.items, records);
-  invalidatePublicDataCache();
-  return records;
-}
-
-/**
- * Simpan kiriman publik baru ke Vercel Blob (`manifest.json` & `pending-manifest.json` untuk foto/karya dan `manifest.json` untuk teks).
+ * Simpan kiriman publik baru berstatus 'pending' ke koleksi Firestore terkait.
  */
 export async function createPendingSubmission(
   payload: SubmitPayload,
-  preUploadedBlobItem?: { id: string; url: string; blobUrl?: string }
+  preUploadedItem?: { id: string; url: string; blobUrl?: string }
 ) {
+  const db = await getServerFirestore();
   const id = crypto.randomUUID();
   const nowIso = new Date().toISOString();
 
-  // 1. Unggahan foto momen publik langsung disimpan ke Vercel Blob (manifest.json + pending-manifest.json)
   if (payload.type === "moment") {
-    if (preUploadedBlobItem) {
+    if (preUploadedItem) {
       return {
-        id: preUploadedBlobItem.id,
+        id: preUploadedItem.id,
         type: payload.type,
         status: "pending" as const,
-        blobUrl: preUploadedBlobItem.blobUrl || preUploadedBlobItem.url,
+        blobUrl: preUploadedItem.blobUrl || preUploadedItem.url,
       };
     }
 
@@ -791,23 +696,17 @@ export async function createPendingSubmission(
     let contentType = "image/webp";
     let existingUrl: string | undefined;
 
-    if (
-      payload.imageDataUrl &&
-      payload.imageDataUrl.startsWith("data:image/")
-    ) {
+    if (payload.imageDataUrl?.startsWith("data:image/")) {
       const parsed = parseImageDataUrl(payload.imageDataUrl);
       buffer = parsed.buffer;
       contentType = parsed.contentType;
-    } else if (
-      payload.imageDataUrl &&
-      /^https?:\/\//i.test(payload.imageDataUrl)
-    ) {
+    } else if (payload.imageDataUrl && /^https?:\/\//i.test(payload.imageDataUrl)) {
       existingUrl = payload.imageDataUrl;
     } else {
       existingUrl = `/api/moment-illustration?seed=${seedNum}`;
     }
 
-    const uploaded = await uploadMediaToBlob({
+    const uploaded = await uploadMediaToStore({
       channel: "gallery",
       category: sanitizeText(payload.category),
       buffer,
@@ -820,7 +719,6 @@ export async function createPendingSubmission(
       status: "pending",
       featured: false,
     });
-    invalidatePublicDataCache();
 
     return {
       id: uploaded.item.id,
@@ -830,39 +728,31 @@ export async function createPendingSubmission(
     };
   }
 
-  // 2. Kiriman karya siswa (dengan foto terkompresi atau auto-screenshot demoUrl) disimpan ke Vercel Blob (`karya`)
   if (payload.type === "work") {
-    if (preUploadedBlobItem) {
+    if (preUploadedItem) {
       return {
-        id: preUploadedBlobItem.id,
+        id: preUploadedItem.id,
         type: payload.type,
         status: "pending" as const,
-        blobUrl: preUploadedBlobItem.blobUrl || preUploadedBlobItem.url,
+        blobUrl: preUploadedItem.blobUrl || preUploadedItem.url,
       };
     }
 
-    const stuUuid = toDeterministicUuid(payload.studentId);
-    const store = await fetchAllFromStorage();
-    const stu = store.students.find(
-      (s) => s.id === payload.studentId || s.id === stuUuid
-    );
-    const studentName = stu?.full_name || "Siswa XII PPLG 1";
+    const stuSnap = await getDoc(doc(db, COLLECTIONS.students, payload.studentId));
+    const stuData = stuSnap.exists()
+      ? (stuSnap.data() as Record<string, unknown>)
+      : null;
+    const studentName = String(stuData?.full_name || "Siswa XII PPLG 1");
 
     let buffer: Buffer | undefined;
     let contentType = "image/webp";
     let existingUrl: string | undefined;
 
-    if (
-      payload.imageDataUrl &&
-      payload.imageDataUrl.startsWith("data:image/")
-    ) {
+    if (payload.imageDataUrl?.startsWith("data:image/")) {
       const parsed = parseImageDataUrl(payload.imageDataUrl);
       buffer = parsed.buffer;
       contentType = parsed.contentType;
-    } else if (
-      payload.imageDataUrl &&
-      /^https?:\/\//i.test(payload.imageDataUrl)
-    ) {
+    } else if (payload.imageDataUrl && /^https?:\/\//i.test(payload.imageDataUrl)) {
       existingUrl = payload.imageDataUrl;
     } else if (payload.demoUrl && /^https?:\/\//i.test(payload.demoUrl.trim())) {
       existingUrl = `https://api.microlink.io/?url=${encodeURIComponent(
@@ -874,7 +764,7 @@ export async function createPendingSubmission(
       )}&phase=XII&category=Karya+Siswa&seed=404`;
     }
 
-    const uploaded = await uploadMediaToBlob({
+    const uploaded = await uploadMediaToStore({
       channel: "karya",
       category: "Karya Siswa",
       buffer,
@@ -891,7 +781,6 @@ export async function createPendingSubmission(
       status: "pending",
       featured: false,
     });
-    invalidatePublicDataCache();
 
     return {
       id: uploaded.item.id,
@@ -901,70 +790,54 @@ export async function createPendingSubmission(
     };
   }
 
-  // 3. Kiriman teks (memory, dream, dream_cheer, time_capsule, thanks) disimpan ke records manifest.json di Vercel Blob
   switch (payload.type) {
     case "memory": {
-      await mutateBlobClassRecords((records) => {
-        records.memoryEntries = [
-          {
-            id,
-            student_id: payload.studentId,
-            author_name: sanitizeText(payload.authorName),
-            message: sanitizeText(payload.message),
-            decor_seed: deterministicSeedFromId(id),
-            status: "pending",
-            created_at: nowIso,
-          },
-          ...records.memoryEntries,
-        ];
+      await setDoc(doc(db, COLLECTIONS.memoryEntries, id), {
+        id,
+        student_id: payload.studentId,
+        author_name: sanitizeText(payload.authorName),
+        message: sanitizeText(payload.message),
+        decor_seed: deterministicSeedFromId(id),
+        status: "pending",
+        created_at: nowIso,
       });
       return { id, type: payload.type, status: "pending" as const };
     }
 
     case "dream": {
-      const store = await fetchAllFromStorage();
-      const stu = store.students.find((s) => s.id === payload.studentId);
-      const authorName = stu?.full_name || "Siswa XII PPLG 1";
-      const authorNick =
-        stu?.nickname || authorName.split(" ")[0] || "Siswa";
+      const stuSnap = await getDoc(doc(db, COLLECTIONS.students, payload.studentId));
+      const stuData = stuSnap.exists()
+        ? (stuSnap.data() as Record<string, unknown>)
+        : null;
+      const authorName = String(stuData?.full_name || "Siswa XII PPLG 1");
+      const authorNick = String(
+        stuData?.nickname || authorName.split(" ")[0] || "Siswa"
+      );
 
-      await mutateBlobClassRecords((records) => {
-        const idx = records.dreams.findIndex(
-          (d) => d.student_id === payload.studentId
-        );
-        const newDream: DreamRow = {
-          id: idx >= 0 ? records.dreams[idx]!.id : id,
-          student_id: payload.studentId,
-          student_name: authorName,
-          student_nickname: authorNick,
-          dream: sanitizeText(payload.dream),
-          reason: sanitizeText(payload.reason),
-          paper_color: payload.paperColor || "#FFF7D6",
-          status: "pending",
-          cheers: idx >= 0 ? records.dreams[idx]!.cheers : [],
-        };
-        if (idx >= 0) {
-          records.dreams[idx] = newDream;
-        } else {
-          records.dreams = [newDream, ...records.dreams];
-        }
+      // Selalu buat dokumen pending baru agar kiriman publik tidak menimpa cita-cita approved milik teman sebelum disetujui admin
+      await setDoc(doc(db, COLLECTIONS.dreams, id), {
+        id,
+        student_id: payload.studentId,
+        student_name: authorName,
+        student_nickname: authorNick,
+        dream: sanitizeText(payload.dream),
+        reason: sanitizeText(payload.reason),
+        paper_color: payload.paperColor || "#FFF7D6",
+        status: "pending",
+        created_at: nowIso,
+        updated_at: nowIso,
       });
       return { id, type: payload.type, status: "pending" as const };
     }
 
     case "dream_cheer": {
-      await mutateBlobClassRecords((records) => {
-        records.dreamCheers = [
-          {
-            id,
-            dream_id: payload.dreamId,
-            author_name: sanitizeText(payload.authorName),
-            message: sanitizeText(payload.message),
-            status: "pending",
-            created_at: nowIso,
-          },
-          ...records.dreamCheers,
-        ];
+      await setDoc(doc(db, COLLECTIONS.dreamCheers, id), {
+        id,
+        dream_id: payload.dreamId,
+        author_name: sanitizeText(payload.authorName),
+        message: sanitizeText(payload.message),
+        status: "pending",
+        created_at: nowIso,
       });
       return { id, type: payload.type, status: "pending" as const };
     }
@@ -974,36 +847,26 @@ export async function createPendingSubmission(
       const recipientLabel = sanitizeText(
         payload.recipientLabel || "Untuk Kelas XII PPLG 1"
       );
-      await mutateBlobClassRecords((records) => {
-        records.rawTimeCapsules = [
-          {
-            id,
-            author_name: sanitizeText(payload.authorName),
-            recipient_label: recipientLabel,
-            message: sanitizeText(payload.message),
-            unlock_at: unlockIso,
-            status: "pending",
-            created_at: nowIso,
-          },
-          ...records.rawTimeCapsules,
-        ];
+      await setDoc(doc(db, COLLECTIONS.timeCapsules, id), {
+        id,
+        author_name: sanitizeText(payload.authorName),
+        recipient_label: recipientLabel,
+        message: sanitizeText(payload.message),
+        unlock_at: unlockIso,
+        status: "pending",
+        created_at: nowIso,
       });
       return { id, type: payload.type, status: "pending" as const };
     }
 
     case "thanks": {
-      await mutateBlobClassRecords((records) => {
-        records.thanksList = [
-          {
-            id,
-            from_name: sanitizeText(payload.fromName),
-            to_name: sanitizeText(payload.toName),
-            message: sanitizeText(payload.message),
-            status: "pending",
-            created_at: nowIso,
-          },
-          ...records.thanksList,
-        ];
+      await setDoc(doc(db, COLLECTIONS.thanks, id), {
+        id,
+        from_name: sanitizeText(payload.fromName),
+        to_name: sanitizeText(payload.toName),
+        message: sanitizeText(payload.message),
+        status: "pending",
+        created_at: nowIso,
       });
       return { id, type: payload.type, status: "pending" as const };
     }
@@ -1011,60 +874,189 @@ export async function createPendingSubmission(
 }
 
 /**
- * Rekam suara polling kelas ke manifest.json Vercel Blob.
+ * Rekam suara polling secara atomik dengan Transaksi Firestore + proteksi duplikat suara `voterHash`.
  */
 export async function voteOnPoll(
   pollId: string,
   optionId: string,
-  _voterHash: string
+  voterHash: string
 ): Promise<{ ok: boolean; error?: string; poll?: PollWithOptions }> {
-  let updatedPoll: PollWithOptions | undefined;
+  const db = await getServerFirestore();
+  const pollRef = doc(db, COLLECTIONS.polls, pollId);
+  const voteDocId = `${pollId}_${voterHash}`;
+  const voteRef = doc(db, COLLECTIONS.pollVotes, voteDocId);
 
-  await mutateBlobClassRecords((records) => {
-    const poll = records.polls.find((p) => p.id === pollId);
-    if (!poll || !poll.is_open) return;
-    const opt = poll.options.find((o) => o.id === optionId);
-    if (!opt) return;
-    opt.votes += 1;
-    poll.total_votes = poll.options.reduce((acc, o) => acc + o.votes, 0);
-    updatedPoll = { ...poll };
+  const txResult = await runTransaction(db, async (tx) => {
+    const [pollSnap, voteSnap] = await Promise.all([
+      tx.get(pollRef),
+      tx.get(voteRef),
+    ]);
+
+    if (!pollSnap.exists()) {
+      return {
+        ok: false as const,
+        error: "Polling tidak ditemukan atau sudah dihapus.",
+      };
+    }
+
+    const pData = pollSnap.data() as Record<string, unknown>;
+    const rawOpts = Array.isArray(pData.options)
+      ? (pData.options as Array<Record<string, unknown>>)
+      : [];
+    const currentOptions = rawOpts.map((o) => ({
+      id: String(o.id || ""),
+      poll_id: pollId,
+      label: String(o.label || ""),
+      votes: Math.max(0, Number(o.votes ?? 0)),
+    }));
+    const currentPoll: PollWithOptions = {
+      id: pollId,
+      question: String(pData.question || ""),
+      is_open: pData.is_open !== undefined ? Boolean(pData.is_open) : true,
+      options: currentOptions,
+      total_votes: currentOptions.reduce((sum, o) => sum + o.votes, 0),
+    };
+
+    if (!currentPoll.is_open) {
+      return {
+        ok: false as const,
+        error: "Polling ini sudah ditutup.",
+        poll: currentPoll,
+      };
+    }
+
+    if (voteSnap.exists()) {
+      return {
+        ok: false as const,
+        error: "Perangkat ini sudah memberikan suara pada polling ini.",
+        poll: currentPoll,
+      };
+    }
+
+    const optExists = currentOptions.some((o) => o.id === optionId);
+    if (!optExists) {
+      return {
+        ok: false as const,
+        error: "Pilihan polling tidak ditemukan.",
+        poll: currentPoll,
+      };
+    }
+
+    const nextOptions = currentOptions.map((o) =>
+      o.id === optionId ? { ...o, votes: o.votes + 1 } : o
+    );
+    const nextTotal = nextOptions.reduce((sum, o) => sum + o.votes, 0);
+    const updatedPoll: PollWithOptions = {
+      ...currentPoll,
+      options: nextOptions,
+      total_votes: nextTotal,
+    };
+
+    tx.set(voteRef, {
+      poll_id: pollId,
+      option_id: optionId,
+      voter_hash: voterHash,
+      created_at: new Date().toISOString(),
+    });
+    tx.update(pollRef, {
+      options: nextOptions,
+      total_votes: nextTotal,
+      updated_at: new Date().toISOString(),
+    });
+
+    return { ok: true as const, poll: updatedPoll };
   });
 
-  if (!updatedPoll) {
-    return { ok: false, error: "Polling tidak ditemukan atau sudah ditutup." };
+  if (txResult.ok) {
+    await syncPublicSnapshotOrInvalidate();
   }
 
-  return { ok: true, poll: updatedPoll };
+  return txResult;
 }
 
 /**
- * Data lengkap untuk dasbor Admin langsung dari Vercel Blob (manifest.json + pending-manifest.json).
+ * Ambil data lengkap (termasuk item pending & kapsul waktu belum dibuka) khusus Dasbor Admin.
  */
 export async function getAdminDashboardData() {
-  const store = await fetchAllFromStorage({ includePendingMedia: true });
-  return {
-    students: [...store.students].sort((a, b) => a.sort_order - b.sort_order),
-    teachers: [...store.teachers].sort(
-      (a, b) =>
-        (b.is_homeroom ? 1 : 0) - (a.is_homeroom ? 1 : 0) ||
-        a.sort_order - b.sort_order
-    ),
-    moments: store.moments,
-    dreams: store.dreams,
-    dreamCheers: store.dreamCheers,
-    memoryEntries: store.memoryEntries,
-    timeCapsules: store.rawTimeCapsules,
-    thanksList: store.thanksList,
-    works: store.works,
-    polls: store.polls,
-    pendingSubmissions: store.pendingSubmissions,
-    settings: store.settings,
-    blobConnected: isVercelBlobConfigured(),
-    supabaseConnected: isSupabaseConfigured(),
-    dbConnected: true,
-    missingTables: false,
-    dbError: null,
-  };
+  const cfg = getFirebaseConfig();
+  if (!cfg.configured) {
+    return {
+      students: [] as StudentRow[],
+      teachers: [] as TeacherRow[],
+      moments: [] as MomentRow[],
+      dreams: [] as DreamRow[],
+      dreamCheers: [] as DreamCheerRow[],
+      memoryEntries: [] as MemoryEntryRow[],
+      timeCapsules: [] as RawTimeCapsuleStoreRow[],
+      thanksList: [] as ThanksRow[],
+      works: [] as WorkRow[],
+      polls: [] as PollWithOptions[],
+      pendingSubmissions: [] as PendingSubmissionItem[],
+      settings: { graduation_date: DEFAULT_GRADUATION_DATE },
+      firebaseConnected: false,
+      firebaseProjectId: cfg.projectId,
+      firebaseDatabaseId: cfg.databaseId,
+      blobConnected: false,
+      supabaseConnected: false,
+      dbConnected: false,
+      missingTables: false,
+      dbError: `Variabel Firebase belum lengkap: ${cfg.missingKeys.join(", ")}.`,
+    };
+  }
+
+  try {
+    const db = await getServerFirestore();
+    const store = await readFullCollectionsFromFirestore(db);
+    return {
+      students: store.students,
+      teachers: store.teachers,
+      moments: store.moments,
+      dreams: store.dreams,
+      dreamCheers: store.dreamCheers,
+      memoryEntries: store.memoryEntries,
+      timeCapsules: store.rawTimeCapsules,
+      thanksList: store.thanksList,
+      works: store.works,
+      polls: store.polls,
+      pendingSubmissions: store.pendingSubmissions,
+      settings: store.settings,
+      firebaseConnected: true,
+      firebaseProjectId: cfg.projectId,
+      firebaseDatabaseId: cfg.databaseId,
+      blobConnected: true,
+      supabaseConnected: true,
+      dbConnected: true,
+      missingTables: false,
+      dbError: null,
+    };
+  } catch (err) {
+    const msg =
+      err instanceof Error
+        ? err.message
+        : "Gagal terhubung ke Firebase Cloud Firestore.";
+    return {
+      students: [] as StudentRow[],
+      teachers: [] as TeacherRow[],
+      moments: [] as MomentRow[],
+      dreams: [] as DreamRow[],
+      dreamCheers: [] as DreamCheerRow[],
+      memoryEntries: [] as MemoryEntryRow[],
+      timeCapsules: [] as RawTimeCapsuleStoreRow[],
+      thanksList: [] as ThanksRow[],
+      works: [] as WorkRow[],
+      polls: [] as PollWithOptions[],
+      pendingSubmissions: [] as PendingSubmissionItem[],
+      settings: { graduation_date: DEFAULT_GRADUATION_DATE },
+      firebaseConnected: false,
+      firebaseProjectId: cfg.projectId,
+      firebaseDatabaseId: cfg.databaseId,
+      blobConnected: false,
+      supabaseConnected: false,
+      dbConnected: false,
+      missingTables: false,
+      dbError: msg,
+    };
+  }
 }
 
 export type ModeratableTable =
@@ -1081,157 +1073,155 @@ export async function moderateItem(
   id: string,
   status: ContentStatus,
   updatedText?: string
-) {
-  // 1. Moderasi foto momen atau karya siswa di pending-manifest.json / manifest.json Vercel Blob
-  if (table === "moments" || table === "works") {
-    const { manifest: pendingManifest } = await readPendingMediaManifest();
-    const inPending = pendingManifest.items.some((i) => i.id === id);
+): Promise<boolean> {
+  const db = await getServerFirestore();
 
-    if (inPending) {
+  if (table === "moments" || table === "works") {
+    const mediaRef = doc(db, COLLECTIONS.mediaItems, id);
+    const mediaSnap = await getDoc(mediaRef);
+    if (mediaSnap.exists()) {
       if (status === "approved") {
-        await approvePendingBlobSubmission(id, {
+        await approvePendingMediaSubmission(id, {
           updatedCaption:
             updatedText && updatedText.trim().length > 0
               ? updatedText
               : undefined,
         });
-        invalidatePublicDataCache();
-        return true;
+      } else if (status === "rejected") {
+        await rejectPendingMediaSubmission(id);
+      } else {
+        await updateMediaItem(id, {
+          status,
+          ...(updatedText && updatedText.trim().length > 0
+            ? { caption: updatedText }
+            : {}),
+        });
       }
-      if (status === "rejected") {
-        await rejectPendingBlobSubmission(id);
-        invalidatePublicDataCache();
-        return true;
-      }
-    }
-
-    const updatedInMedia = await updateMediaItemInManifest(id, {
-      status,
-      ...(updatedText !== undefined && updatedText.trim().length > 0
-        ? { caption: updatedText }
-        : {}),
-    });
-    if (updatedInMedia) {
-      invalidatePublicDataCache();
+      await syncPublicSnapshotOrInvalidate();
       return true;
     }
   }
 
-  // 2. Moderasi records di manifest.json Vercel Blob
-  let foundInBlob = false;
+  const collectionMap: Record<
+    Exclude<ModeratableTable, "moments">,
+    { col: string; textField: string }
+  > = {
+    memoryEntries: { col: COLLECTIONS.memoryEntries, textField: "message" },
+    dreams: { col: COLLECTIONS.dreams, textField: "dream" },
+    dreamCheers: { col: COLLECTIONS.dreamCheers, textField: "message" },
+    timeCapsules: { col: COLLECTIONS.timeCapsules, textField: "message" },
+    thanksList: { col: COLLECTIONS.thanks, textField: "message" },
+    works: { col: COLLECTIONS.works, textField: "description" },
+  };
+
+  if (table === "moments") return false;
+  const target = collectionMap[table];
+  const ref = doc(db, target.col, id);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return false;
+
   const cleanText =
     updatedText !== undefined && updatedText.trim().length > 0
       ? sanitizeText(updatedText)
       : undefined;
 
-  await mutateBlobClassRecords((records) => {
-    if (table === "memoryEntries") {
-      const item = records.memoryEntries.find((m) => m.id === id);
-      if (item) {
-        item.status = status;
-        if (cleanText) item.message = cleanText;
-        foundInBlob = true;
-      }
-    } else if (table === "dreams") {
-      const item = records.dreams.find((d) => d.id === id);
-      if (item) {
-        item.status = status;
-        if (cleanText) item.dream = cleanText;
-        foundInBlob = true;
-      }
-    } else if (table === "dreamCheers") {
-      const item = records.dreamCheers.find((c) => c.id === id);
-      if (item) {
-        item.status = status;
-        if (cleanText) item.message = cleanText;
-        foundInBlob = true;
-      }
-    } else if (table === "timeCapsules") {
-      const item = records.rawTimeCapsules.find((c) => c.id === id);
-      if (item) {
-        item.status = status;
-        if (cleanText) item.message = cleanText;
-        foundInBlob = true;
-      }
-    } else if (table === "thanksList") {
-      const item = records.thanksList.find((t) => t.id === id);
-      if (item) {
-        item.status = status;
-        if (cleanText) item.message = cleanText;
-        foundInBlob = true;
-      }
-    } else if (table === "works") {
-      const item = records.works.find((w) => w.id === id);
-      if (item) {
-        item.status = status;
-        if (cleanText) item.description = cleanText;
-        foundInBlob = true;
-      }
-    }
+  await updateDoc(ref, {
+    status,
+    ...(cleanText ? { [target.textField]: cleanText } : {}),
+    updated_at: new Date().toISOString(),
   });
 
-  return foundInBlob;
+  // Saat admin menyetujui dream baru untuk seorang siswa, gantikan dream approved lama miliknya agar 1 siswa = 1 dream aktif
+  if (table === "dreams" && status === "approved") {
+    const approvedData = snap.data() as Record<string, unknown>;
+    const studentId = String(approvedData.student_id || "");
+    if (studentId) {
+      const olderSnap = await getDocs(
+        query(
+          collection(db, COLLECTIONS.dreams),
+          where("student_id", "==", studentId),
+          where("status", "==", "approved")
+        )
+      );
+      for (const oldDoc of olderSnap.docs) {
+        if (oldDoc.id !== id) {
+          await deleteDoc(oldDoc.ref);
+        }
+      }
+    }
+  }
+
+  await syncPublicSnapshotOrInvalidate();
+  return true;
 }
 
 export async function deleteModeratedItem(
   table: ModeratableTable,
   id: string
-) {
+): Promise<boolean> {
+  const db = await getServerFirestore();
+
   if (table === "moments" || table === "works") {
-    const res = await deleteMediaFromBlob({ id });
+    const res = await deleteMediaItem({ id });
     if (res.deleted) {
-      invalidatePublicDataCache();
+      await syncPublicSnapshotOrInvalidate();
       return true;
     }
   }
 
-  let deleted = false;
-  await mutateBlobClassRecords((records) => {
-    if (table === "memoryEntries") {
-      const before = records.memoryEntries.length;
-      records.memoryEntries = records.memoryEntries.filter((m) => m.id !== id);
-      deleted = records.memoryEntries.length < before;
-    } else if (table === "dreams") {
-      const before = records.dreams.length;
-      records.dreams = records.dreams.filter((d) => d.id !== id);
-      deleted = records.dreams.length < before;
-    } else if (table === "dreamCheers") {
-      const before = records.dreamCheers.length;
-      records.dreamCheers = records.dreamCheers.filter((c) => c.id !== id);
-      deleted = records.dreamCheers.length < before;
-    } else if (table === "timeCapsules") {
-      const before = records.rawTimeCapsules.length;
-      records.rawTimeCapsules = records.rawTimeCapsules.filter(
-        (c) => c.id !== id
-      );
-      deleted = records.rawTimeCapsules.length < before;
-    } else if (table === "thanksList") {
-      const before = records.thanksList.length;
-      records.thanksList = records.thanksList.filter((t) => t.id !== id);
-      deleted = records.thanksList.length < before;
-    } else if (table === "works") {
-      const before = records.works.length;
-      records.works = records.works.filter((w) => w.id !== id);
-      deleted = records.works.length < before;
-    }
-  });
+  if (table === "moments") return false;
 
-  return deleted;
+  const colMap: Record<Exclude<ModeratableTable, "moments">, string> = {
+    memoryEntries: COLLECTIONS.memoryEntries,
+    dreams: COLLECTIONS.dreams,
+    dreamCheers: COLLECTIONS.dreamCheers,
+    timeCapsules: COLLECTIONS.timeCapsules,
+    thanksList: COLLECTIONS.thanks,
+    works: COLLECTIONS.works,
+  };
+
+  const ref = doc(db, colMap[table], id);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return false;
+
+  const data = snap.data() as Record<string, unknown>;
+  await deleteDoc(ref);
+
+  if (table === "works" && typeof data.image_url === "string") {
+    const fileId = extractMediaFileIdFromUrl(data.image_url);
+    if (fileId) {
+      await deleteBinaryMediaIfUnused(fileId, { db }).catch(() => {});
+    }
+  }
+
+  await syncPublicSnapshotOrInvalidate();
+  return true;
 }
 
 export async function updateSiteSettings(graduationDate: string) {
-  await mutateBlobClassRecords((records) => {
-    records.settings.graduation_date = graduationDate;
-  });
+  const db = await getServerFirestore();
+  await setDoc(
+    doc(db, COLLECTIONS.siteSettings, "main"),
+    {
+      graduation_date: graduationDate,
+      updated_at: new Date().toISOString(),
+    },
+    { merge: true }
+  );
+  await syncPublicSnapshotOrInvalidate();
   return { graduation_date: graduationDate };
 }
 
 export async function upsertStudentAdmin(
   student: Partial<StudentRow> & { full_name: string }
-) {
-  const currentStore = await fetchAllFromStorage();
-  const existing = student.id
-    ? currentStore.students.find((s) => s.id === student.id)
+): Promise<StudentRow> {
+  const db = await getServerFirestore();
+  const stuId = student.id || crypto.randomUUID();
+  const existingSnap = student.id
+    ? await getDoc(doc(db, COLLECTIONS.students, student.id))
+    : null;
+  const existing = existingSnap?.exists()
+    ? normalizeStudent(existingSnap.id, existingSnap.data() as Record<string, unknown>)
     : undefined;
 
   const cleanFullName = sanitizeText(student.full_name);
@@ -1254,36 +1244,35 @@ export async function upsertStudentAdmin(
     existing?.gender ||
     (railGroup === "P1" || railGroup === "P2" ? "P" : "L");
 
-  const stuUuid = student.id || crypto.randomUUID();
   const slug =
     existing?.slug ||
     student.slug ||
-    `${cleanNickname.toLowerCase().replace(/[^a-z0-9]/g, "-")}-${stuUuid.slice(0, 6)}`;
+    `${cleanNickname.toLowerCase().replace(/[^a-z0-9]/g, "-")}-${stuId.slice(0, 6)}`;
 
   let finalPhotoUrl =
     student.photo_url !== undefined
       ? student.photo_url
       : (existing?.photo_url ?? "");
 
-  // Jika foto siswa masih berupa data URL base64, unggah ke Vercel Blob (students/) terlebih dahulu
   if (finalPhotoUrl.startsWith("data:image/")) {
     const parsed = parseImageDataUrl(finalPhotoUrl);
-    const uploaded = await uploadMediaToBlob({
-      channel: "students",
+    const stored = await storeBinaryMediaInFirestore({
       buffer: parsed.buffer,
       contentType: parsed.contentType,
-      category: isActive ? "ID Card Siswa" : "ID Card Sahabat Istimewa",
-      caption: `Potret ID Card ${cleanFullName}`,
-      studentId: stuUuid,
-      studentName: cleanFullName,
-      status: "approved",
-      featured: true,
+      channel: "students",
+      pathname: `students/${Date.now()}-${slug}.${parsed.extension}`,
     });
-    finalPhotoUrl = uploaded.item.url;
+    finalPhotoUrl = stored.url;
+  }
+
+  let sortOrder = existing?.sort_order;
+  if (sortOrder === undefined) {
+    const allStu = await getDocs(collection(db, COLLECTIONS.students));
+    sortOrder = allStu.size + 1;
   }
 
   const payload: StudentRow = {
-    id: stuUuid,
+    id: stuId,
     slug,
     full_name: cleanFullName,
     nickname: cleanNickname,
@@ -1301,48 +1290,93 @@ export async function upsertStudentAdmin(
       | 4
       | 5,
     rail_group: railGroup,
-    sort_order: existing?.sort_order ?? currentStore.students.length + 1,
+    sort_order: sortOrder,
   };
 
-  await mutateBlobClassRecords((records) => {
-    const idx = records.students.findIndex((s) => s.id === stuUuid);
-    if (idx >= 0) {
-      records.students[idx] = payload;
-    } else {
-      records.students.push(payload);
-    }
-  });
+  await setDoc(
+    doc(db, COLLECTIONS.students, stuId),
+    stripUndefinedDeep({
+      ...payload,
+      updated_at: new Date().toISOString(),
+    })
+  );
 
+  // Bersihkan entri ID Card lama di media_items bila foto siswa diubah, dihapus, atau show_photo dimatikan
+  if (
+    !payload.show_photo ||
+    !finalPhotoUrl ||
+    (existing?.photo_url && existing.photo_url !== finalPhotoUrl)
+  ) {
+    const stalePortraits = await getDocs(
+      query(
+        collection(db, COLLECTIONS.mediaItems),
+        where("studentId", "==", stuId)
+      )
+    );
+    for (const pDoc of stalePortraits.docs) {
+      const pData = pDoc.data() as Record<string, unknown>;
+      const cat = String(pData.category || "");
+      const url = String(pData.url || "");
+      if (cat.startsWith("ID Card") && url !== finalPhotoUrl) {
+        await deleteDoc(pDoc.ref).catch(() => {});
+        const pFileId = extractMediaFileIdFromUrl(url);
+        if (pFileId) {
+          await deleteBinaryMediaIfUnused(pFileId, {
+            excludeMediaItemId: pDoc.id,
+            db,
+          }).catch(() => {});
+        }
+      }
+    }
+  }
+
+  if (existing?.photo_url && existing.photo_url !== finalPhotoUrl) {
+    const oldFileId = extractMediaFileIdFromUrl(existing.photo_url);
+    if (oldFileId) {
+      await deleteBinaryMediaIfUnused(oldFileId, { db }).catch(() => {});
+    }
+  }
+
+  await syncPublicSnapshotOrInvalidate();
   return payload;
 }
 
-export async function deleteStudentAdmin(id: string) {
-  let deleted = false;
-  await mutateBlobClassRecords((records) => {
-    const before = records.students.length;
-    records.students = records.students.filter((s) => s.id !== id);
-    deleted = records.students.length < before;
-  });
-  return deleted;
+export async function deleteStudentAdmin(id: string): Promise<boolean> {
+  const db = await getServerFirestore();
+  const ref = doc(db, COLLECTIONS.students, id);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return false;
+
+  const oldPhoto = String((snap.data() as Record<string, unknown>).photo_url || "");
+  await deleteDoc(ref);
+
+  const oldFileId = extractMediaFileIdFromUrl(oldPhoto);
+  if (oldFileId) {
+    await deleteBinaryMediaIfUnused(oldFileId, { db }).catch(() => {});
+  }
+
+  await syncPublicSnapshotOrInvalidate();
+  return true;
 }
 
 export async function upsertTeacherAdmin(
   teacher: Partial<TeacherRow> & { full_name: string; title: string }
-) {
-  const currentStore = await fetchAllFromStorage();
-  const existing = teacher.id
-    ? currentStore.teachers.find((t) => t.id === teacher.id)
+): Promise<TeacherRow> {
+  const db = await getServerFirestore();
+  const teaId = teacher.id || crypto.randomUUID();
+  const existingSnap = teacher.id
+    ? await getDoc(doc(db, COLLECTIONS.teachers, teacher.id))
+    : null;
+  const existing = existingSnap?.exists()
+    ? normalizeTeacher(existingSnap.id, existingSnap.data() as Record<string, unknown>)
     : undefined;
 
   const cleanFullName = sanitizeText(teacher.full_name);
   const cleanTitle = sanitizeText(teacher.title);
-  const cleanMessage = sanitizeText(
-    teacher.message ?? existing?.message ?? ""
-  );
+  const cleanMessage = sanitizeText(teacher.message ?? existing?.message ?? "");
   const isHomeroom = Boolean(
     teacher.is_homeroom ?? existing?.is_homeroom ?? false
   );
-  const teaUuid = teacher.id || crypto.randomUUID();
 
   let finalPhotoUrl =
     teacher.photo_url !== undefined
@@ -1351,22 +1385,23 @@ export async function upsertTeacherAdmin(
 
   if (finalPhotoUrl.startsWith("data:image/")) {
     const parsed = parseImageDataUrl(finalPhotoUrl);
-    const uploaded = await uploadMediaToBlob({
-      channel: "students",
+    const stored = await storeBinaryMediaInFirestore({
       buffer: parsed.buffer,
       contentType: parsed.contentType,
-      category: "Foto ID Card Guru",
-      caption: `Potret Pendidik ${cleanFullName}`,
-      studentId: teaUuid,
-      studentName: cleanFullName,
-      status: "approved",
-      featured: true,
+      channel: "students",
+      pathname: `teachers/${Date.now()}-${teaId.slice(0, 8)}.${parsed.extension}`,
     });
-    finalPhotoUrl = uploaded.item.url;
+    finalPhotoUrl = stored.url;
+  }
+
+  let sortOrder = isHomeroom ? 0 : existing?.sort_order;
+  if (sortOrder === undefined) {
+    const allTea = await getDocs(collection(db, COLLECTIONS.teachers));
+    sortOrder = allTea.size + 1;
   }
 
   const payload: TeacherRow = {
-    id: teaUuid,
+    id: teaId,
     full_name: cleanFullName,
     title: cleanTitle,
     grp: (teacher.grp || existing?.grp || "kejuruan") as TeacherRow["grp"],
@@ -1379,36 +1414,64 @@ export async function upsertTeacherAdmin(
       | 3
       | 4
       | 5,
-    sort_order: isHomeroom
-      ? 0
-      : (existing?.sort_order ?? currentStore.teachers.length + 1),
+    sort_order: sortOrder,
   };
 
-  await mutateBlobClassRecords((records) => {
-    if (isHomeroom) {
-      for (const t of records.teachers) {
-        t.is_homeroom = false;
+  if (isHomeroom) {
+    const prevHomeroom = await getDocs(
+      query(collection(db, COLLECTIONS.teachers), where("is_homeroom", "==", true))
+    );
+    const batch = writeBatch(db);
+    for (const d of prevHomeroom.docs) {
+      if (d.id !== teaId) {
+        batch.update(d.ref, { is_homeroom: false });
       }
     }
-    const idx = records.teachers.findIndex((t) => t.id === teaUuid);
-    if (idx >= 0) {
-      records.teachers[idx] = payload;
-    } else {
-      records.teachers.push(payload);
-    }
-  });
+    batch.set(
+      doc(db, COLLECTIONS.teachers, teaId),
+      stripUndefinedDeep({
+        ...payload,
+        updated_at: new Date().toISOString(),
+      })
+    );
+    await batch.commit();
+  } else {
+    await setDoc(
+      doc(db, COLLECTIONS.teachers, teaId),
+      stripUndefinedDeep({
+        ...payload,
+        updated_at: new Date().toISOString(),
+      })
+    );
+  }
 
+  if (existing?.photo_url && existing.photo_url !== finalPhotoUrl) {
+    const oldFileId = extractMediaFileIdFromUrl(existing.photo_url);
+    if (oldFileId) {
+      await deleteBinaryMediaIfUnused(oldFileId, { db }).catch(() => {});
+    }
+  }
+
+  await syncPublicSnapshotOrInvalidate();
   return payload;
 }
 
-export async function deleteTeacherAdmin(id: string) {
-  let deleted = false;
-  await mutateBlobClassRecords((records) => {
-    const before = records.teachers.length;
-    records.teachers = records.teachers.filter((t) => t.id !== id);
-    deleted = records.teachers.length < before;
-  });
-  return deleted;
+export async function deleteTeacherAdmin(id: string): Promise<boolean> {
+  const db = await getServerFirestore();
+  const ref = doc(db, COLLECTIONS.teachers, id);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return false;
+
+  const oldPhoto = String((snap.data() as Record<string, unknown>).photo_url || "");
+  await deleteDoc(ref);
+
+  const oldFileId = extractMediaFileIdFromUrl(oldPhoto);
+  if (oldFileId) {
+    await deleteBinaryMediaIfUnused(oldFileId, { db }).catch(() => {});
+  }
+
+  await syncPublicSnapshotOrInvalidate();
+  return true;
 }
 
 export async function createPollAdmin(question: string, options: string[]) {
@@ -1420,6 +1483,7 @@ export async function createPollAdmin(question: string, options: string[]) {
     throw new Error("Pertanyaan dan minimal 2 pilihan jawaban wajib diisi.");
   }
 
+  const db = await getServerFirestore();
   const pollId = crypto.randomUUID();
   const poll: PollWithOptions = {
     id: pollId,
@@ -1434,19 +1498,34 @@ export async function createPollAdmin(question: string, options: string[]) {
     total_votes: 0,
   };
 
-  await mutateBlobClassRecords((records) => {
-    records.polls.push(poll);
+  await setDoc(doc(db, COLLECTIONS.polls, pollId), {
+    ...poll,
+    created_at: new Date().toISOString(),
   });
 
+  await syncPublicSnapshotOrInvalidate();
   return pollId;
 }
 
-export async function deletePollAdmin(pollId: string) {
-  let deleted = false;
-  await mutateBlobClassRecords((records) => {
-    const before = records.polls.length;
-    records.polls = records.polls.filter((p) => p.id !== pollId);
-    deleted = records.polls.length < before;
-  });
-  return deleted;
+export async function deletePollAdmin(pollId: string): Promise<boolean> {
+  const db = await getServerFirestore();
+  const ref = doc(db, COLLECTIONS.polls, pollId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return false;
+
+  const votesSnap = await getDocs(
+    query(collection(db, COLLECTIONS.pollVotes), where("poll_id", "==", pollId))
+  );
+  const VOTE_BATCH_LIMIT = 350;
+  for (let i = 0; i < votesSnap.docs.length; i += VOTE_BATCH_LIMIT) {
+    const batch = writeBatch(db);
+    for (const vDoc of votesSnap.docs.slice(i, i + VOTE_BATCH_LIMIT)) {
+      batch.delete(vDoc.ref);
+    }
+    await batch.commit();
+  }
+  await deleteDoc(ref);
+
+  await syncPublicSnapshotOrInvalidate();
+  return true;
 }

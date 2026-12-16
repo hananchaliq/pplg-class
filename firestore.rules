@@ -1,0 +1,517 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — XII PPLG 1 MAKN Ende (pplg-unox)
+// ===============================================================
+//
+// Security Architecture:
+//   All reads and writes are performed exclusively on the Next.js server
+//   (Server Components & API Route Handlers) authenticated as ONE dedicated
+//   Firebase Auth service user (UID: b4mMciv6BqhqRwurjk3wB44hZ013).
+//   Direct unauthenticated or third-party browser access is strictly DENIED
+//   across all collections so Time Capsule messages before unlock_at, pending
+//   moderation queues, admin credentials, and poll vote deduplication remain
+//   enforced on the server.
+//
+// Collection: students
+// Document ID: UUID or deterministic student ID
+// Fields:
+//   - id: string (required, 1..80)
+//   - slug: string (required, 1..100)
+//   - full_name: string (required, 1..120)
+//   - nickname: string (required, 1..60)
+//   - gender: string (required, enum: 'L' | 'P')
+//   - is_active: bool (required)
+//   - show_photo: bool (required)
+//   - photo_url: string (required, 0..2500)
+//   - bio: string (required, 0..1000)
+//   - tags: list (required, max 20 items)
+//   - links: list (required, max 10 items)
+//   - tone: int (required, 1..5)
+//   - rail_group: string (required, enum: 'L' | 'P1' | 'P2' | 'moved')
+//   - sort_order: number (required, >= 0)
+//   - created_at: string (optional, 0..64)
+//   - updated_at: string (optional, 0..64)
+//
+// Collection: teachers
+// Document ID: UUID or deterministic teacher ID
+// Fields:
+//   - id: string (required, 1..80)
+//   - full_name: string (required, 1..120)
+//   - title: string (required, 1..160)
+//   - grp: string (required, enum: 'kejuruan' | 'agama' | 'akademik')
+//   - is_homeroom: bool (required)
+//   - photo_url: string (required, 0..2500)
+//   - message: string (required, 0..1500)
+//   - tone: int (required, 1..5)
+//   - sort_order: number (required, >= 0)
+//   - created_at: string (optional, 0..64)
+//   - updated_at: string (optional, 0..64)
+//
+// Collection: media_items
+// Document ID: UUID
+// Fields:
+//   - id, channel, title, caption, category, phase, takenAt, uploaderName,
+//     featured, status, url, pathname, createdAt (required)
+//   - blobUrl, mediaFileId, sizeBytes, studentName, studentId, demoUrl,
+//     repoUrl, tags, updatedAt (optional)
+//
+// Collection: media_files (+ subcollection chunks/{chunkId})
+// Document ID: 32-char hex fileId
+// Fields:
+//   - id, contentType, sizeBytes, chunkCount, inline, channel, pathname, createdAt
+//   - data: bytes (optional when chunked, <= 800000 bytes when inline)
+//
+// Collection: dreams, dream_cheers, memory_entries, time_capsules, thanks, works
+//   Domain collections with strict schema + status enum ('pending'|'approved'|'rejected')
+//
+// Collection: polls & poll_votes
+//   polls/{pollId} stores question, is_open, options, total_votes
+//   poll_votes/{pollId_voterHash} is immutable once created (prevents duplicate votes)
+//
+// Collection: site_settings (doc 'main') & system (doc 'public_snapshot')
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Strict single server identity gate: rejects all anonymous users
+    // and any self-registered Firebase Auth accounts.
+    function isServerServiceAccount() {
+      return isAuthenticated() &&
+        request.auth.uid == 'b4mMciv6BqhqRwurjk3wB44hZ013';
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isStringLen(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalStringLen(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+        isStringLen(request.resource.data[field], minLen, maxLen);
+    }
+
+    function isValidStatus(status) {
+      return status is string && status in ['pending', 'approved', 'rejected'];
+    }
+
+    function isValidPhase(phase) {
+      return phase is string && phase in ['X', 'XI', 'XII'];
+    }
+
+    function isValidChannel(channel) {
+      return channel is string &&
+        channel in ['hero3d', 'yearbook', 'gallery', 'karya', 'students'];
+    }
+
+    function isValidMediaMime(mime) {
+      return mime is string &&
+        mime in ['image/webp', 'image/jpeg', 'image/jpg', 'image/png'];
+    }
+
+    // ===============================================================
+    // Domain Validators (enforced on BOTH create and update)
+    // ===============================================================
+
+    function isValidStudent(data) {
+      return hasOnlyAllowedFields([
+          'id', 'slug', 'full_name', 'nickname', 'gender', 'is_active',
+          'show_photo', 'photo_url', 'bio', 'tags', 'links', 'tone',
+          'rail_group', 'sort_order', 'created_at', 'updated_at'
+        ]) &&
+        hasRequiredFields([
+          'id', 'slug', 'full_name', 'nickname', 'gender', 'is_active',
+          'show_photo', 'photo_url', 'bio', 'tags', 'links', 'tone',
+          'rail_group', 'sort_order'
+        ]) &&
+        isStringLen(data.id, 1, 80) &&
+        isStringLen(data.slug, 1, 100) &&
+        isStringLen(data.full_name, 1, 120) &&
+        isStringLen(data.nickname, 1, 60) &&
+        data.gender in ['L', 'P'] &&
+        data.is_active is bool &&
+        data.show_photo is bool &&
+        isStringLen(data.photo_url, 0, 2500) &&
+        isStringLen(data.bio, 0, 1000) &&
+        data.tags is list && data.tags.size() <= 20 &&
+        data.links is list && data.links.size() <= 10 &&
+        data.tone is int && data.tone >= 1 && data.tone <= 5 &&
+        data.rail_group in ['L', 'P1', 'P2', 'moved'] &&
+        data.sort_order is number && data.sort_order >= 0 &&
+        isOptionalStringLen('created_at', 0, 64) &&
+        isOptionalStringLen('updated_at', 0, 64);
+    }
+
+    function isValidTeacher(data) {
+      return hasOnlyAllowedFields([
+          'id', 'full_name', 'title', 'grp', 'is_homeroom', 'photo_url',
+          'message', 'tone', 'sort_order', 'created_at', 'updated_at'
+        ]) &&
+        hasRequiredFields([
+          'id', 'full_name', 'title', 'grp', 'is_homeroom', 'photo_url',
+          'message', 'tone', 'sort_order'
+        ]) &&
+        isStringLen(data.id, 1, 80) &&
+        isStringLen(data.full_name, 1, 120) &&
+        isStringLen(data.title, 1, 160) &&
+        data.grp in ['kejuruan', 'agama', 'akademik'] &&
+        data.is_homeroom is bool &&
+        isStringLen(data.photo_url, 0, 2500) &&
+        isStringLen(data.message, 0, 1500) &&
+        data.tone is int && data.tone >= 1 && data.tone <= 5 &&
+        data.sort_order is number && data.sort_order >= 0 &&
+        isOptionalStringLen('created_at', 0, 64) &&
+        isOptionalStringLen('updated_at', 0, 64);
+    }
+
+    function isValidMediaItem(data) {
+      return hasOnlyAllowedFields([
+          'id', 'channel', 'title', 'caption', 'category', 'phase', 'takenAt',
+          'uploaderName', 'studentName', 'studentId', 'demoUrl', 'repoUrl',
+          'tags', 'featured', 'status', 'url', 'blobUrl', 'mediaFileId',
+          'pathname', 'sizeBytes', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'id', 'channel', 'title', 'caption', 'category', 'phase', 'takenAt',
+          'uploaderName', 'featured', 'status', 'url', 'pathname', 'createdAt'
+        ]) &&
+        isStringLen(data.id, 1, 80) &&
+        isValidChannel(data.channel) &&
+        isStringLen(data.title, 0, 200) &&
+        isStringLen(data.caption, 0, 500) &&
+        isStringLen(data.category, 1, 100) &&
+        isValidPhase(data.phase) &&
+        isStringLen(data.takenAt, 0, 40) &&
+        isStringLen(data.uploaderName, 1, 120) &&
+        data.featured is bool &&
+        isValidStatus(data.status) &&
+        isStringLen(data.url, 1, 2000) &&
+        isStringLen(data.pathname, 1, 300) &&
+        isStringLen(data.createdAt, 1, 64) &&
+        isOptionalStringLen('blobUrl', 0, 2000) &&
+        isOptionalStringLen('mediaFileId', 0, 80) &&
+        isOptionalStringLen('studentName', 0, 120) &&
+        isOptionalStringLen('studentId', 0, 80) &&
+        isOptionalStringLen('demoUrl', 0, 400) &&
+        isOptionalStringLen('repoUrl', 0, 400) &&
+        isOptionalStringLen('updatedAt', 0, 64) &&
+        (!('sizeBytes' in data) || (data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 4194304)) &&
+        (!('tags' in data) || (data.tags is list && data.tags.size() <= 12));
+    }
+
+    function isValidMediaFile(data) {
+      return hasOnlyAllowedFields([
+          'id', 'contentType', 'sizeBytes', 'chunkCount', 'inline',
+          'data', 'channel', 'pathname', 'createdAt'
+        ]) &&
+        hasRequiredFields([
+          'id', 'contentType', 'sizeBytes', 'chunkCount', 'inline',
+          'channel', 'pathname', 'createdAt'
+        ]) &&
+        isStringLen(data.id, 6, 80) &&
+        isValidMediaMime(data.contentType) &&
+        data.sizeBytes is number && data.sizeBytes > 0 && data.sizeBytes <= 4194304 &&
+        data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 10 &&
+        data.inline is bool &&
+        isValidChannel(data.channel) &&
+        isStringLen(data.pathname, 1, 300) &&
+        isStringLen(data.createdAt, 1, 64) &&
+        (!('data' in data) || (data.data is bytes && data.data.size() <= 800000));
+    }
+
+    function isValidMediaChunk(data) {
+      return hasOnlyAllowedFields(['index', 'data']) &&
+        hasRequiredFields(['index', 'data']) &&
+        data.index is int && data.index >= 0 && data.index < 10 &&
+        data.data is bytes && data.data.size() > 0 && data.data.size() <= 800000;
+    }
+
+    function isValidDream(data) {
+      return hasOnlyAllowedFields([
+          'id', 'student_id', 'student_name', 'student_nickname', 'dream',
+          'reason', 'paper_color', 'status', 'created_at', 'updated_at'
+        ]) &&
+        hasRequiredFields([
+          'id', 'student_id', 'dream', 'reason', 'paper_color', 'status'
+        ]) &&
+        isStringLen(data.id, 1, 80) &&
+        isStringLen(data.student_id, 1, 80) &&
+        isStringLen(data.dream, 1, 300) &&
+        isStringLen(data.reason, 0, 600) &&
+        isStringLen(data.paper_color, 4, 24) &&
+        isValidStatus(data.status) &&
+        isOptionalStringLen('student_name', 0, 120) &&
+        isOptionalStringLen('student_nickname', 0, 60) &&
+        isOptionalStringLen('created_at', 0, 64) &&
+        isOptionalStringLen('updated_at', 0, 64);
+    }
+
+    function isValidDreamCheer(data) {
+      return hasOnlyAllowedFields([
+          'id', 'dream_id', 'author_name', 'message', 'status',
+          'created_at', 'updated_at'
+        ]) &&
+        hasRequiredFields(['id', 'dream_id', 'author_name', 'message', 'status']) &&
+        isStringLen(data.id, 1, 80) &&
+        isStringLen(data.dream_id, 1, 80) &&
+        isStringLen(data.author_name, 1, 100) &&
+        isStringLen(data.message, 1, 500) &&
+        isValidStatus(data.status) &&
+        isOptionalStringLen('created_at', 0, 64) &&
+        isOptionalStringLen('updated_at', 0, 64);
+    }
+
+    function isValidMemoryEntry(data) {
+      return hasOnlyAllowedFields([
+          'id', 'student_id', 'author_name', 'message', 'decor_seed',
+          'status', 'created_at', 'updated_at'
+        ]) &&
+        hasRequiredFields([
+          'id', 'student_id', 'author_name', 'message', 'decor_seed', 'status'
+        ]) &&
+        isStringLen(data.id, 1, 80) &&
+        isStringLen(data.student_id, 1, 80) &&
+        isStringLen(data.author_name, 1, 100) &&
+        isStringLen(data.message, 1, 1000) &&
+        data.decor_seed is number &&
+        isValidStatus(data.status) &&
+        isOptionalStringLen('created_at', 0, 64) &&
+        isOptionalStringLen('updated_at', 0, 64);
+    }
+
+    function isValidTimeCapsule(data) {
+      return hasOnlyAllowedFields([
+          'id', 'author_name', 'recipient_label', 'message', 'unlock_at',
+          'status', 'created_at', 'updated_at'
+        ]) &&
+        hasRequiredFields([
+          'id', 'author_name', 'recipient_label', 'message', 'unlock_at', 'status'
+        ]) &&
+        isStringLen(data.id, 1, 80) &&
+        isStringLen(data.author_name, 1, 100) &&
+        isStringLen(data.recipient_label, 1, 160) &&
+        isStringLen(data.message, 1, 1200) &&
+        isStringLen(data.unlock_at, 8, 64) &&
+        isValidStatus(data.status) &&
+        isOptionalStringLen('created_at', 0, 64) &&
+        isOptionalStringLen('updated_at', 0, 64);
+    }
+
+    function isValidThanks(data) {
+      return hasOnlyAllowedFields([
+          'id', 'from_name', 'to_name', 'message', 'status',
+          'created_at', 'updated_at'
+        ]) &&
+        hasRequiredFields(['id', 'from_name', 'to_name', 'message', 'status']) &&
+        isStringLen(data.id, 1, 80) &&
+        isStringLen(data.from_name, 1, 100) &&
+        isStringLen(data.to_name, 1, 120) &&
+        isStringLen(data.message, 1, 800) &&
+        isValidStatus(data.status) &&
+        isOptionalStringLen('created_at', 0, 64) &&
+        isOptionalStringLen('updated_at', 0, 64);
+    }
+
+    function isValidWork(data) {
+      return hasOnlyAllowedFields([
+          'id', 'student_id', 'student_name', 'title', 'description', 'tags',
+          'image_url', 'demo_url', 'repo_url', 'status', 'created_at', 'updated_at'
+        ]) &&
+        hasRequiredFields([
+          'id', 'student_id', 'title', 'description', 'tags',
+          'image_url', 'demo_url', 'status'
+        ]) &&
+        isStringLen(data.id, 1, 80) &&
+        isStringLen(data.student_id, 1, 80) &&
+        isStringLen(data.title, 1, 160) &&
+        isStringLen(data.description, 1, 1000) &&
+        data.tags is list && data.tags.size() <= 12 &&
+        isStringLen(data.image_url, 0, 2000) &&
+        isStringLen(data.demo_url, 0, 400) &&
+        isValidStatus(data.status) &&
+        isOptionalStringLen('student_name', 0, 120) &&
+        isOptionalStringLen('repo_url', 0, 400) &&
+        isOptionalStringLen('created_at', 0, 64) &&
+        isOptionalStringLen('updated_at', 0, 64);
+    }
+
+    function isValidPoll(data) {
+      return hasOnlyAllowedFields([
+          'id', 'question', 'is_open', 'options', 'total_votes',
+          'created_at', 'updated_at'
+        ]) &&
+        hasRequiredFields(['id', 'question', 'is_open', 'options', 'total_votes']) &&
+        isStringLen(data.id, 1, 80) &&
+        isStringLen(data.question, 1, 300) &&
+        data.is_open is bool &&
+        data.options is list && data.options.size() >= 2 && data.options.size() <= 20 &&
+        data.total_votes is int && data.total_votes >= 0 &&
+        isOptionalStringLen('created_at', 0, 64) &&
+        isOptionalStringLen('updated_at', 0, 64);
+    }
+
+    function isValidPollVote(voteId, data) {
+      return hasOnlyAllowedFields(['poll_id', 'option_id', 'voter_hash', 'created_at']) &&
+        hasRequiredFields(['poll_id', 'option_id', 'voter_hash', 'created_at']) &&
+        isStringLen(data.poll_id, 1, 80) &&
+        isStringLen(data.option_id, 1, 80) &&
+        isStringLen(data.voter_hash, 16, 128) &&
+        isStringLen(data.created_at, 8, 64) &&
+        voteId == data.poll_id + '_' + data.voter_hash;
+    }
+
+    function isValidSiteSettings(data) {
+      return hasOnlyAllowedFields(['graduation_date', 'updated_at']) &&
+        hasRequiredFields(['graduation_date']) &&
+        isStringLen(data.graduation_date, 8, 64) &&
+        isOptionalStringLen('updated_at', 0, 64);
+    }
+
+    function isValidPublicSnapshot(data) {
+      return hasOnlyAllowedFields([
+          'version', 'updatedAt', 'students', 'teachers', 'mediaItems',
+          'dreams', 'dreamCheers', 'memoryEntries', 'rawApprovedTimeCapsules',
+          'thanksList', 'works', 'polls', 'settings'
+        ]) &&
+        hasRequiredFields([
+          'version', 'updatedAt', 'students', 'teachers', 'mediaItems',
+          'dreams', 'dreamCheers', 'memoryEntries', 'rawApprovedTimeCapsules',
+          'thanksList', 'works', 'polls', 'settings'
+        ]) &&
+        data.version == 1 &&
+        data.updatedAt is number &&
+        data.students is list &&
+        data.teachers is list &&
+        data.mediaItems is list &&
+        data.dreams is list &&
+        data.dreamCheers is list &&
+        data.memoryEntries is list &&
+        data.rawApprovedTimeCapsules is list &&
+        data.thanksList is list &&
+        data.works is list &&
+        data.polls is list &&
+        data.settings is map;
+    }
+
+    // ===============================================================
+    // Collection Rules (Strict Server-Only Access + Full Validation)
+    // ===============================================================
+
+    match /students/{studentId} {
+      allow read: if isServerServiceAccount();
+      allow create, update: if isServerServiceAccount() && isValidStudent(request.resource.data);
+      allow delete: if isServerServiceAccount();
+    }
+
+    match /teachers/{teacherId} {
+      allow read: if isServerServiceAccount();
+      allow create, update: if isServerServiceAccount() && isValidTeacher(request.resource.data);
+      allow delete: if isServerServiceAccount();
+    }
+
+    match /media_items/{itemId} {
+      allow read: if isServerServiceAccount();
+      allow create, update: if isServerServiceAccount() && isValidMediaItem(request.resource.data);
+      allow delete: if isServerServiceAccount();
+    }
+
+    match /media_files/{fileId} {
+      allow read: if isServerServiceAccount();
+      allow create, update: if isServerServiceAccount() && isValidMediaFile(request.resource.data);
+      allow delete: if isServerServiceAccount();
+
+      match /chunks/{chunkId} {
+        allow read: if isServerServiceAccount();
+        allow create: if isServerServiceAccount() &&
+          existsAfter(/databases/$(database)/documents/media_files/$(fileId)) &&
+          isValidMediaChunk(request.resource.data);
+        allow update: if false;
+        allow delete: if isServerServiceAccount();
+      }
+    }
+
+    match /dreams/{dreamId} {
+      allow read: if isServerServiceAccount();
+      allow create, update: if isServerServiceAccount() && isValidDream(request.resource.data);
+      allow delete: if isServerServiceAccount();
+    }
+
+    match /dream_cheers/{cheerId} {
+      allow read: if isServerServiceAccount();
+      allow create, update: if isServerServiceAccount() && isValidDreamCheer(request.resource.data);
+      allow delete: if isServerServiceAccount();
+    }
+
+    match /memory_entries/{memoryId} {
+      allow read: if isServerServiceAccount();
+      allow create, update: if isServerServiceAccount() && isValidMemoryEntry(request.resource.data);
+      allow delete: if isServerServiceAccount();
+    }
+
+    match /time_capsules/{capsuleId} {
+      allow read: if isServerServiceAccount();
+      allow create, update: if isServerServiceAccount() && isValidTimeCapsule(request.resource.data);
+      allow delete: if isServerServiceAccount();
+    }
+
+    match /thanks/{thanksId} {
+      allow read: if isServerServiceAccount();
+      allow create, update: if isServerServiceAccount() && isValidThanks(request.resource.data);
+      allow delete: if isServerServiceAccount();
+    }
+
+    match /works/{workId} {
+      allow read: if isServerServiceAccount();
+      allow create, update: if isServerServiceAccount() && isValidWork(request.resource.data);
+      allow delete: if isServerServiceAccount();
+    }
+
+    match /polls/{pollId} {
+      allow read: if isServerServiceAccount();
+      allow create, update: if isServerServiceAccount() && isValidPoll(request.resource.data);
+      allow delete: if isServerServiceAccount();
+    }
+
+    match /poll_votes/{voteId} {
+      allow read: if isServerServiceAccount();
+      allow create: if isServerServiceAccount() && isValidPollVote(voteId, request.resource.data);
+      allow update: if false;
+      allow delete: if isServerServiceAccount();
+    }
+
+    match /site_settings/{docId} {
+      allow read: if isServerServiceAccount() && docId == 'main';
+      allow create, update: if isServerServiceAccount() && docId == 'main' &&
+        isValidSiteSettings(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /system/{docId} {
+      allow read: if isServerServiceAccount() && docId == 'public_snapshot';
+      allow create, update: if isServerServiceAccount() && docId == 'public_snapshot' &&
+        isValidPublicSnapshot(request.resource.data);
+      allow delete: if isServerServiceAccount() && docId == 'public_snapshot';
+    }
+
+    // Default Deny — block all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -21,8 +21,9 @@ import {
   deleteStudentAdmin,
   deleteTeacherAdmin,
   getAdminDashboardData,
+  invalidatePublicDataCache,
   moderateItem,
-  syncAllDataToVercelBlob,
+  rebuildPublicSnapshot,
   updateSiteSettings,
   upsertStudentAdmin,
   upsertTeacherAdmin,
@@ -31,12 +32,28 @@ import {
 import {
   normalizeChannel,
   parseImageDataUrl,
-  uploadMediaToBlob,
+  uploadMediaToStore,
 } from "@/lib/media-store";
 import { decodeDeepText } from "@/lib/domain-logic";
 import type { ContentStatus } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+
+const SAFE_DOC_ID_RE = /^[a-zA-Z0-9_-]{1,120}$/;
+const ALLOWED_MODERATABLE_TABLES = new Set<ModeratableTable>([
+  "moments",
+  "dreams",
+  "dreamCheers",
+  "memoryEntries",
+  "timeCapsules",
+  "thanksList",
+  "works",
+]);
+const ALLOWED_CONTENT_STATUSES = new Set<ContentStatus>([
+  "pending",
+  "approved",
+  "rejected",
+]);
 
 function revalidateAllRoutes() {
   try {
@@ -86,7 +103,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json(
           {
             ok: false,
-            error: "Terlalu banyak percobaan masuk admin. Silakan coba lagi beberapa saat.",
+            error:
+              "Terlalu banyak percobaan masuk admin. Silakan coba lagi beberapa saat.",
           },
           {
             status: 429,
@@ -114,7 +132,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           ok: false,
-          error: "Kredensial admin tidak valid. Periksa kembali kode sandi admin.",
+          error:
+            "Kredensial admin tidak valid. Periksa kembali kode sandi admin.",
         },
         { status: 401 }
       );
@@ -134,9 +153,19 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "moderate") {
-      const table = body.table as ModeratableTable;
-      const id = String(body.id || "");
-      const status = body.status as ContentStatus;
+      const table = String(body.table || "") as ModeratableTable;
+      const id = String(body.id || "").trim();
+      const status = String(body.status || "") as ContentStatus;
+      if (
+        !ALLOWED_MODERATABLE_TABLES.has(table) ||
+        !SAFE_DOC_ID_RE.test(id) ||
+        !ALLOWED_CONTENT_STATUSES.has(status)
+      ) {
+        return NextResponse.json(
+          { ok: false, error: "Parameter moderasi tidak valid." },
+          { status: 400 }
+        );
+      }
       const updatedText =
         typeof body.updatedText === "string" ? body.updatedText : undefined;
 
@@ -200,7 +229,8 @@ export async function POST(req: NextRequest) {
           return NextResponse.json(
             {
               ok: false,
-              error: "URL gambar harus berupa jalur lokal atau http(s) yang valid.",
+              error:
+                "URL gambar harus berupa jalur lokal atau http(s) yang valid.",
             },
             { status: 400 }
           );
@@ -208,7 +238,7 @@ export async function POST(req: NextRequest) {
         existingUrl = safeUrl;
       }
 
-      await uploadMediaToBlob({
+      await uploadMediaToStore({
         channel,
         buffer,
         contentType,
@@ -227,14 +257,21 @@ export async function POST(req: NextRequest) {
         featured: true,
       });
 
+      await rebuildPublicSnapshot().catch(() => invalidatePublicDataCache());
       revalidateAllRoutes();
       const data = await getAdminDashboardData();
       return NextResponse.json({ ok: true, data });
     }
 
     if (action === "delete_moderated_item") {
-      const table = body.table as ModeratableTable;
-      const id = String(body.id || "");
+      const table = String(body.table || "") as ModeratableTable;
+      const id = String(body.id || "").trim();
+      if (!ALLOWED_MODERATABLE_TABLES.has(table) || !SAFE_DOC_ID_RE.test(id)) {
+        return NextResponse.json(
+          { ok: false, error: "Parameter penghapusan tidak valid." },
+          { status: 400 }
+        );
+      }
       const success = await deleteModeratedItem(table, id);
       revalidateAllRoutes();
       const data = await getAdminDashboardData();
@@ -269,7 +306,10 @@ export async function POST(req: NextRequest) {
                         label: String(l?.label || "").trim(),
                         href: sanitizeSafeUrl(l?.href),
                       }))
-                      .filter((l: { label: string; href: string }) => l.label && l.href),
+                      .filter(
+                        (l: { label: string; href: string }) =>
+                          l.label && l.href
+                      ),
                   }
                 : {}),
             }
@@ -336,8 +376,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok, data });
     }
 
-    if (action === "sync_blob") {
-      await syncAllDataToVercelBlob();
+    if (action === "sync_firestore" || action === "sync_blob") {
+      await rebuildPublicSnapshot();
       revalidateAllRoutes();
       const data = await getAdminDashboardData();
       return NextResponse.json({ ok: true, data });

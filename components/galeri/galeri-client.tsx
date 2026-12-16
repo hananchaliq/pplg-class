@@ -258,7 +258,7 @@ export function GaleriClient({
       } else {
         const okText =
           json.message ||
-          "Foto berhasil dikirim ke antrean moderasi admin (pending-manifest.json)!";
+          "Foto berhasil dikirim ke antrean moderasi admin di Firebase Firestore!";
         setUploadFeedback({ ok: true, text: okText });
         toast({
           title: "Foto terkirim ke antrean",

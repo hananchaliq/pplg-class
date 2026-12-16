@@ -9,15 +9,19 @@ import {
 } from "@/lib/security";
 import { sanitizeSafeUrl } from "@/lib/url-safety";
 import {
+  invalidatePublicDataCache,
+  rebuildPublicSnapshot,
+} from "@/lib/db";
+import {
   ALLOWED_SUBMISSION_MIME_TYPES,
   MAX_PUBLIC_SUBMISSION_BYTES,
-  approvePendingBlobSubmission,
-  createPendingBlobSubmission,
-  deleteMediaFromBlob,
-  isVercelBlobConfigured,
+  approvePendingMediaSubmission,
+  createPendingMediaSubmission,
+  deleteMediaItem,
+  isFirebaseMediaConfigured,
   normalizeChannel,
   parseImageDataUrl,
-  readPendingMediaManifest,
+  readPendingMediaSubmissions,
   type MediaChannel,
 } from "@/lib/media-store";
 import type { MomentPhase } from "@/lib/types";
@@ -50,8 +54,7 @@ function parsePhase(raw: unknown): MomentPhase {
 
 /**
  * GET /api/submissions
- * Dilindungi sesi admin.
- * Membaca daftar kiriman berstatus `pending` dari `pending-manifest.json` di Vercel Blob.
+ * Dilindungi sesi admin. Membaca daftar kiriman media berstatus `pending` dari Firestore.
  */
 export async function GET(req: NextRequest) {
   try {
@@ -65,32 +68,31 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const { manifest, storage } = await readPendingMediaManifest();
+    const { items, storage } = await readPendingMediaSubmissions();
     return NextResponse.json(
       {
         ok: true,
         storage,
-        blobConfigured: isVercelBlobConfigured(),
-        items: manifest.items,
-        totalPending: manifest.items.length,
+        firebaseConfigured: isFirebaseMediaConfigured(),
+        blobConfigured: isFirebaseMediaConfigured(),
+        items,
+        totalPending: items.length,
       },
       { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } }
     );
   } catch (err) {
-    const message =
-      err instanceof Error
-        ? err.message
-        : "Gagal membaca antrean pending-manifest.json dari Vercel Blob.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    console.error("[api/submissions GET] error:", err);
+    return NextResponse.json(
+      { ok: false, error: "Gagal membaca antrean kiriman media dari Firestore." },
+      { status: 500 }
+    );
   }
 }
 
 /**
  * POST /api/submissions
- * Tanpa butuh login admin (untuk pengunjung/siswa), namun dengan validasi ukuran file maks 2MB
- * dan tipe `image/webp`, `image/jpeg`, atau `image/png`.
- * a) Menyimpan file gambar ke Vercel Blob dengan prefix `pending/` menggunakan `put('pending/<timestamp>-<slug>.webp', file, { access: 'public' })`.
- * b) Menyimpan metadata kiriman ke dalam `pending-manifest.json` di Vercel Blob (`allowOverwrite: true`).
+ * Pengiriman foto oleh siswa/pengunjung (wajib kode kelas, maks 2MB, WebP/JPEG/PNG asli).
+ * Menyimpan biner gambar ke `media_files` dan metadata `pending` ke `media_items` di Firestore.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -100,7 +102,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           ok: false,
-          error: "Terlalu banyak unggahan dalam waktu singkat. Coba lagi sebentar ya.",
+          error:
+            "Terlalu banyak unggahan dalam waktu singkat. Coba lagi sebentar ya.",
         },
         {
           status: 429,
@@ -127,7 +130,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json(
           {
             ok: false,
-            error: "Kode kelas tidak sesuai. Periksa kembali kode akses XII PPLG 1.",
+            error:
+              "Kode kelas tidak sesuai. Periksa kembali kode akses XII PPLG 1.",
           },
           { status: 403 }
         );
@@ -139,10 +143,12 @@ export async function POST(req: NextRequest) {
         ? sanitizeSafeUrl(rawExistingUrl, { allowRelative: true })
         : "";
       const category = String(formData.get("category") || "").trim();
-      const channel = normalizeChannel(
+      const requestedChannel = normalizeChannel(
         String(formData.get("channel") || ""),
         category
       );
+      const channel: MediaChannel =
+        requestedChannel === "karya" ? "karya" : "gallery";
       const senderName = String(
         formData.get("senderName") ||
           formData.get("uploaderName") ||
@@ -221,7 +227,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const created = await createPendingBlobSubmission({
+      const created = await createPendingMediaSubmission({
         channel,
         category: category || undefined,
         buffer,
@@ -248,13 +254,16 @@ export async function POST(req: NextRequest) {
         item: created.item,
         blobUrl: created.item.blobUrl,
         message:
-          "Foto berhasil dikirim ke antrean moderasi admin (pending-manifest.json)!",
+          "Foto berhasil dikirim ke antrean moderasi admin di Firebase Firestore!",
       });
     }
 
     // Mode JSON (imageDataUrl atau existingUrl)
     const body = await req.json();
-    if (typeof body?.honeypot === "string" && body.honeypot.trim().length > 0) {
+    if (
+      typeof body?.honeypot === "string" &&
+      body.honeypot.trim().length > 0
+    ) {
       return NextResponse.json(
         { ok: false, error: "Permintaan ditolak oleh filter keamanan." },
         { status: 400 }
@@ -266,17 +275,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           ok: false,
-          error: "Kode kelas tidak sesuai. Periksa kembali kode akses XII PPLG 1.",
+          error:
+            "Kode kelas tidak sesuai. Periksa kembali kode akses XII PPLG 1.",
         },
         { status: 403 }
       );
     }
 
     const category = String(body?.category || "").trim();
-    const channel = normalizeChannel(
+    const requestedChannel = normalizeChannel(
       typeof body?.channel === "string" ? body.channel : "",
       category
     );
+    const channel: MediaChannel =
+      requestedChannel === "karya" ? "karya" : "gallery";
     const senderName = String(
       body?.senderName ||
         body?.uploaderName ||
@@ -298,6 +310,16 @@ export async function POST(req: NextRequest) {
     let finalExistingUrl = existingUrl;
 
     if (rawImage.startsWith("data:image/")) {
+      if (rawImage.length > 2.85 * 1024 * 1024) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              "Ukuran file gambar melebihi batas maksimal 2 MB. Pastikan gambar sudah dikompresi.",
+          },
+          { status: 400 }
+        );
+      }
       const parsed = parseImageDataUrl(rawImage);
       if (parsed.buffer.byteLength > MAX_PUBLIC_SUBMISSION_BYTES) {
         return NextResponse.json(
@@ -346,7 +368,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const created = await createPendingBlobSubmission({
+    const created = await createPendingMediaSubmission({
       channel,
       category: category || undefined,
       buffer,
@@ -362,8 +384,14 @@ export async function POST(req: NextRequest) {
         typeof body?.studentId === "string" ? body.studentId : undefined,
       studentName:
         typeof body?.studentName === "string" ? body.studentName : undefined,
-      demoUrl: sanitizeSafeUrl(typeof body?.demoUrl === "string" ? body.demoUrl : "") || undefined,
-      repoUrl: sanitizeSafeUrl(typeof body?.repoUrl === "string" ? body.repoUrl : "") || undefined,
+      demoUrl:
+        sanitizeSafeUrl(
+          typeof body?.demoUrl === "string" ? body.demoUrl : ""
+        ) || undefined,
+      repoUrl:
+        sanitizeSafeUrl(
+          typeof body?.repoUrl === "string" ? body.repoUrl : ""
+        ) || undefined,
       tags: Array.isArray(body?.tags) ? body.tags.map(String) : undefined,
     });
 
@@ -375,7 +403,7 @@ export async function POST(req: NextRequest) {
       item: created.item,
       blobUrl: created.item.blobUrl,
       message:
-        "Foto berhasil dikirim ke antrean moderasi admin (pending-manifest.json)!",
+        "Foto berhasil dikirim ke antrean moderasi admin di Firebase Firestore!",
     });
   } catch (err) {
     console.error("[api/submissions POST] error:", err);
@@ -388,10 +416,7 @@ export async function POST(req: NextRequest) {
 
 /**
  * PATCH /api/submissions
- * Dilindungi sesi admin.
- * Menangani aksi moderasi Admin:
- * - action: "approve" (ACC) -> pindahkan item dari `pending-manifest.json` ke `manifest.json` utama, hapus dari `pending-manifest.json`, dan revalidate seluruh halaman publik.
- * - action: "reject" (Tolak) -> hapus file gambar fisik dari Vercel Blob menggunakan `del(item.blobUrl)` dan hapus item dari `pending-manifest.json`.
+ * Dilindungi sesi admin. Menangani aksi moderasi approve/reject di Firestore.
  */
 export async function PATCH(req: NextRequest) {
   try {
@@ -425,7 +450,7 @@ export async function PATCH(req: NextRequest) {
       const targetChannel: MediaChannel | undefined = body?.channel
         ? normalizeChannel(String(body.channel), body?.category)
         : undefined;
-      const result = await approvePendingBlobSubmission(id, {
+      const result = await approvePendingMediaSubmission(id, {
         updatedCaption:
           typeof body?.updatedText === "string"
             ? body.updatedText
@@ -439,15 +464,16 @@ export async function PATCH(req: NextRequest) {
           typeof body?.category === "string" ? body.category : undefined,
       });
 
+      await rebuildPublicSnapshot().catch(() => invalidatePublicDataCache());
       revalidateAllSubmissionPages();
 
       return NextResponse.json({
         ok: true,
         action: "approved",
         approvedItem: result.approvedItem,
-        remainingPending: result.pendingManifest.items.length,
+        remainingPending: result.remainingPending,
         message:
-          "Kiriman berhasil di-ACC, dipindahkan ke manifest.json publik, dan langsung tampil di halaman publik!",
+          "Kiriman berhasil di-ACC di Firebase Firestore dan langsung tampil di halaman publik!",
       });
     }
 
@@ -457,18 +483,19 @@ export async function PATCH(req: NextRequest) {
       action === "tolak" ||
       action === "delete"
     ) {
-      const delRes = await deleteMediaFromBlob({ id });
-      const { manifest: updatedPending } = await readPendingMediaManifest();
+      const delRes = await deleteMediaItem({ id });
+      const pending = await readPendingMediaSubmissions();
 
+      await rebuildPublicSnapshot().catch(() => invalidatePublicDataCache());
       revalidateAllSubmissionPages();
 
       return NextResponse.json({
         ok: true,
         action: "rejected",
         rejectedItem: delRes.removedItem,
-        remainingPending: updatedPending.items.length,
+        remainingPending: pending.items.length,
         message:
-          "Kiriman ditolak. File gambar fisik telah dihapus dari Vercel Blob dan antrean dibersihkan.",
+          "Kiriman ditolak. Data dan berkas gambar telah dihapus permanen dari Firestore.",
       });
     }
 
@@ -480,10 +507,10 @@ export async function PATCH(req: NextRequest) {
       { status: 400 }
     );
   } catch (err) {
-    const message =
-      err instanceof Error
-        ? err.message
-        : "Gagal memproses moderasi kiriman di Vercel Blob.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    console.error("[api/submissions PATCH] error:", err);
+    return NextResponse.json(
+      { ok: false, error: "Gagal memproses moderasi kiriman di Firestore." },
+      { status: 500 }
+    );
   }
 }

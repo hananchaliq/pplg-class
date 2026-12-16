@@ -187,7 +187,7 @@ export function SingleIronRailLanyard({
           </h2>
         )}
         <p className="mt-2 text-xs text-muted-foreground">
-          Belum ada data kartu ID di database Supabase untuk kategori ini (0 data). Silakan tambahkan data melalui Dasbor Admin.
+          Belum ada data kartu ID di Firebase Firestore untuk kategori ini (0 data). Silakan tambahkan data melalui Dasbor Admin.
         </p>
       </div>
     );

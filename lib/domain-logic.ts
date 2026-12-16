@@ -364,7 +364,13 @@ export const SubmitPayloadSchema = z.discriminatedUnion("type", [
     authorName: z.string().min(2).max(60),
     recipientLabel: z.string().min(2).max(80).optional(),
     message: z.string().min(5).max(600),
-    unlockAt: z.string().min(8),
+    unlockAt: z
+      .string()
+      .min(8)
+      .max(64)
+      .refine((v) => !Number.isNaN(Date.parse(v)), {
+        message: "Tanggal buka kapsul waktu tidak valid.",
+      }),
   }),
   z.object({
     type: z.literal("thanks"),

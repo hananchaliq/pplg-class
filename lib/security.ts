@@ -141,7 +141,7 @@ export function hashWithServerSalt(value: string, purpose: string): string {
     (
       process.env.ADMIN_SESSION_SECRET ||
       process.env.ADMIN_PASSCODE ||
-      process.env.BLOB_READ_WRITE_TOKEN ||
+      process.env.FIREBASE_SERVER_PASSWORD ||
       "xiipplg1-makn-ende-salt"
     ).trim();
 

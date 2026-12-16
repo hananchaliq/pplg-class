@@ -320,7 +320,7 @@ export function MainClient({ initialPolls }: { initialPolls: PollWithOptions[] }
                 Polling Kelas Masih Kosong (0 Data)
               </h2>
               <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-muted-foreground">
-                Belum ada polling aktif di database Supabase. Pengurus kelas
+                Belum ada polling aktif di Firebase Firestore. Pengurus kelas
                 dapat menambahkan pertanyaan polling melalui Dasbor Admin.
               </p>
             </div>

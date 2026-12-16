@@ -27,7 +27,8 @@ export interface PublicAppDataPayload {
   settings: {
     graduation_date: string;
   };
-  supabaseConnected: boolean;
+  firebaseConnected?: boolean;
+  supabaseConnected?: boolean;
   dbConnected?: boolean;
   missingTables?: boolean;
   dbError?: string | null;
