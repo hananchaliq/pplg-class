@@ -178,6 +178,25 @@ describe("Domain Logic — XII PPLG 1 MAKN Ende", () => {
   it("verifyClassCode and SubmitPayloadSchema validate submissions properly", () => {
     assert.equal(verifyClassCode("xiipplg1", "XIIPPLG1"), true);
     assert.equal(verifyClassCode("SALAH", "XIIPPLG1"), false);
+    assert.equal(verifyClassCode("XIIPPLG1", "CUSTOMONLY"), false);
+    assert.equal(verifyClassCode("   "), false);
+
+    const prevPasscode = process.env.CLASS_PASSCODE;
+    const prevSecret = process.env.CLASS_SECRET_CODE;
+    try {
+      process.env.CLASS_PASSCODE = "unoxpride";
+      delete process.env.CLASS_SECRET_CODE;
+      assert.equal(verifyClassCode("unoxpride"), true);
+      assert.equal(verifyClassCode("  UNOXPRIDE  "), true);
+      assert.equal(verifyClassCode("XIIPPLG1"), true);
+      assert.equal(verifyClassCode("xiipplg1"), true);
+      assert.equal(verifyClassCode("SALAH"), false);
+    } finally {
+      if (prevPasscode === undefined) delete process.env.CLASS_PASSCODE;
+      else process.env.CLASS_PASSCODE = prevPasscode;
+      if (prevSecret === undefined) delete process.env.CLASS_SECRET_CODE;
+      else process.env.CLASS_SECRET_CODE = prevSecret;
+    }
 
     const validMemory = SubmitPayloadSchema.safeParse({
       type: "memory",

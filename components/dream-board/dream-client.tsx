@@ -133,17 +133,22 @@ export function DreamBoardClient({
           honeypot: "",
         }),
       });
-      const json = await res.json();
-      const msg = json.ok
-        ? json.message
-        : json.error || "Gagal mengirim pesan semangat.";
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        message?: string;
+        error?: string;
+      } | null;
+      const ok = Boolean(res.ok && json?.ok);
+      const msg = ok
+        ? json?.message || "Pesan semangat berhasil dikirim."
+        : json?.error || `Gagal mengirim pesan semangat (HTTP ${res.status}).`;
       setCheerFeedback(msg);
       toast({
-        title: json.ok ? "Doa ditempel" : "Gagal mengirim",
+        title: ok ? "Doa ditempel" : "Gagal mengirim",
         description: msg,
-        variant: json.ok ? "success" : "error",
+        variant: ok ? "success" : "error",
       });
-      if (json.ok) {
+      if (ok) {
         setCheerMessage("");
         notifyPublicDataUpdated();
         void refresh();
@@ -175,17 +180,22 @@ export function DreamBoardClient({
           honeypot: "",
         }),
       });
-      const json = await res.json();
-      const msg = json.ok
-        ? json.message
-        : json.error || "Gagal mengirim catatan cita-cita.";
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        message?: string;
+        error?: string;
+      } | null;
+      const ok = Boolean(res.ok && json?.ok);
+      const msg = ok
+        ? json?.message || "Catatan cita-cita berhasil dikirim."
+        : json?.error || `Gagal mengirim catatan cita-cita (HTTP ${res.status}).`;
       setDreamFeedback(msg);
       toast({
-        title: json.ok ? "Cita-cita terkirim" : "Gagal mengirim",
+        title: ok ? "Cita-cita terkirim" : "Gagal mengirim",
         description: msg,
-        variant: json.ok ? "success" : "error",
+        variant: ok ? "success" : "error",
       });
-      if (json.ok) {
+      if (ok) {
         setDreamText("");
         setDreamReason("");
         notifyPublicDataUpdated();

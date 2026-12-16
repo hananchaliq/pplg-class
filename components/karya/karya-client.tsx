@@ -490,17 +490,22 @@ export function KaryaClient({
           method: "POST",
           body: formData,
         });
-        const json = await res.json();
-        const msg = json.ok
-          ? json.message
-          : json.error || "Gagal mengirim data karya.";
+        const json = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          message?: string;
+          error?: string;
+        } | null;
+        const ok = Boolean(res.ok && json?.ok);
+        const msg = ok
+          ? json?.message || "Karya berhasil dikirim ke antrean moderasi."
+          : json?.error || `Gagal mengirim data karya (HTTP ${res.status}).`;
         setFeedback(msg);
         toast({
-          title: json.ok ? "Karya didaftarkan ke antrean" : "Gagal mengirim",
+          title: ok ? "Karya didaftarkan ke antrean" : "Gagal mengirim",
           description: msg,
-          variant: json.ok ? "success" : "error",
+          variant: ok ? "success" : "error",
         });
-        if (json.ok) {
+        if (ok) {
           setTitle("");
           setDescription("");
           setWorkImageDataUrl(null);
@@ -527,17 +532,22 @@ export function KaryaClient({
           honeypot: "",
         }),
       });
-      const json = await res.json();
-      const msg = json.ok
-        ? json.message
-        : json.error || "Gagal mengirim data karya.";
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        message?: string;
+        error?: string;
+      } | null;
+      const ok = Boolean(res.ok && json?.ok);
+      const msg = ok
+        ? json?.message || "Karya berhasil dikirim ke antrean moderasi."
+        : json?.error || `Gagal mengirim data karya (HTTP ${res.status}).`;
       setFeedback(msg);
       toast({
-        title: json.ok ? "Karya didaftarkan" : "Gagal mengirim",
+        title: ok ? "Karya didaftarkan" : "Gagal mengirim",
         description: msg,
-        variant: json.ok ? "success" : "error",
+        variant: ok ? "success" : "error",
       });
-      if (json.ok) {
+      if (ok) {
         setTitle("");
         setDescription("");
         setWorkImageDataUrl(null);

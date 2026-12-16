@@ -73,17 +73,26 @@ export function MainClient({ initialPolls }: { initialPolls: PollWithOptions[] }
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pollId, optionId, deviceToken }),
       });
-      const json = await res.json();
-      if (json.poll) {
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+        poll?: PollWithOptions;
+      } | null;
+      if (json?.poll) {
         setPolls((prev) =>
-          prev.map((p) => (p.id === pollId ? json.poll : p))
+          prev.map((p) => (p.id === pollId ? json.poll! : p))
         );
       }
-      if (!res.ok || !json.ok) {
+      if (!res.ok || !json?.ok) {
         setPollMessage(
-          json.error || "Perangkat ini sudah memberikan suara sebelumnya."
+          json?.error ||
+            (res.status >= 500
+              ? `Server gagal menyimpan suara (HTTP ${res.status}).`
+              : "Perangkat ini sudah memberikan suara sebelumnya.")
         );
-        setVotedPollIds((prev) => ({ ...prev, [pollId]: true }));
+        if (res.status < 500) {
+          setVotedPollIds((prev) => ({ ...prev, [pollId]: true }));
+        }
       } else {
         setPollMessage(
           "Suaramu berhasil tercatat! Satu perangkat hanya dapat memilih satu kali."

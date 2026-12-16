@@ -168,9 +168,14 @@ export function AnggotaClient({
           honeypot: "",
         }),
       });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
-        const errText = json.error || "Gagal mengirim pesan kenangan.";
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      } | null;
+      if (!res.ok || !json?.ok) {
+        const errText =
+          json?.error || `Gagal mengirim pesan kenangan (HTTP ${res.status}).`;
         setFeedback({ ok: false, text: errText });
         toast({ title: "Gagal mengirim", description: errText, variant: "error" });
       } else {

@@ -20,6 +20,7 @@ import {
   readFileAsDataUrl,
 } from "@/components/ui/image-cropper-modal";
 import {
+  compressImageDataUrl,
   compressImageFile,
   formatFileSizeKB,
 } from "@/lib/image-compressor";
@@ -221,14 +222,12 @@ export function GaleriClient({
     setUploadFeedback(null);
     try {
       // Pastikan file yang dikirim sudah terkompresi client-side (HTML5 Canvas, max 1600px, image/webp, kualitas 0.82)
-      const compressed = await compressImageFile(
-        await (await fetch(compressedPreview)).blob(),
-        {
-          fileName: `galeri-${category}-${uploaderName || "xiipplg1"}`,
-          maxDimension: 1600,
-          quality: 0.82,
-        }
-      );
+      // Gunakan compressImageDataUrl langsung tanpa fetch(data:...) agar tidak diblokir CSP connect-src
+      const compressed = await compressImageDataUrl(compressedPreview, {
+        fileName: `galeri-${category}-${uploaderName || "xiipplg1"}`,
+        maxDimension: 1600,
+        quality: 0.82,
+      });
 
       const formData = new FormData();
       formData.append("file", compressed.file);
@@ -246,9 +245,15 @@ export function GaleriClient({
         method: "POST",
         body: formData,
       });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
-        const errText = json.error || "Gagal mengunggah foto momen.";
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      } | null;
+      if (!res.ok || !json?.ok) {
+        const errText =
+          json?.error ||
+          `Gagal mengunggah foto momen (HTTP ${res.status}).`;
         setUploadFeedback({ ok: false, text: errText });
         toast({
           title: "Gagal mengunggah",
@@ -686,7 +691,7 @@ export function GaleriClient({
                       />
                     </div>
                     <p className="font-sans text-xs text-muted-foreground">
-                      ✓ Foto terkompresi siap diunggah ke Vercel Blob
+                      ✓ Foto terkompresi siap diunggah ke Firebase Firestore
                       {compressedInfo ? ` (${compressedInfo})` : ""}.
                     </p>
                   </div>

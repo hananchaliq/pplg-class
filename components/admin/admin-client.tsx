@@ -264,22 +264,20 @@ export function AdminClient() {
       try {
         const token = overrideToken || readStoredAdminToken();
         if (token) setSessionToken(token);
-        const [res, subRes] = await Promise.all([
-          fetch("/api/admin", {
-            cache: "no-store",
-            credentials: "same-origin",
-            headers: token ? { "x-admin-session": token } : undefined,
-          }),
-          fetch("/api/submissions", {
-            cache: "no-store",
-            credentials: "same-origin",
-            headers: token ? { "x-admin-session": token } : undefined,
-          }).catch(() => null),
-        ]);
-        const json = await res.json();
-        if (json.ok && json.authenticated && json.data) {
+        const res = await fetch("/api/admin", {
+          cache: "no-store",
+          credentials: "same-origin",
+          headers: token ? { "x-admin-session": token } : undefined,
+        });
+        const json = await res.json().catch(() => null);
+        if (res.ok && json?.ok && json?.authenticated && json?.data) {
           setAuthenticated(true);
           setData(json.data);
+          const subRes = await fetch("/api/submissions", {
+            cache: "no-store",
+            credentials: "same-origin",
+            headers: token ? { "x-admin-session": token } : undefined,
+          }).catch(() => null);
           if (subRes && subRes.ok) {
             const subJson = await subRes.json().catch(() => null);
             if (subJson?.ok && Array.isArray(subJson.items)) {
@@ -321,10 +319,10 @@ export function AdminClient() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "login", email, password }),
       });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) {
         setAuthError(
-          json.error || "Gagal masuk. Periksa email atau kode sandi admin."
+          json?.error || "Gagal masuk. Periksa email atau kode sandi admin."
         );
         return;
       }

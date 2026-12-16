@@ -1,5 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import {
   checkRateLimit,
   detectImageMimeFromMagicBytes,
@@ -85,5 +87,21 @@ describe("Security Helpers & Admin Auth — XII PPLG 1", () => {
       isSafePostgresConnectionUrl("postgresql://user:pass@169.254.169.254:5432/db").ok,
       false
     );
+  });
+
+  it("CSP connect-src allows data:/blob: and Galeri upload never calls fetch() on a data URL", () => {
+    const nextConfigSrc = fs.readFileSync(
+      path.join(process.cwd(), "next.config.ts"),
+      "utf8"
+    );
+    assert.match(nextConfigSrc, /connect-src[^"]*data:/);
+    assert.match(nextConfigSrc, /connect-src[^"]*blob:/);
+
+    const galeriSrc = fs.readFileSync(
+      path.join(process.cwd(), "components", "galeri", "galeri-client.tsx"),
+      "utf8"
+    );
+    assert.equal(galeriSrc.includes("fetch(compressedPreview)"), false);
+    assert.equal(galeriSrc.includes("compressImageDataUrl("), true);
   });
 });

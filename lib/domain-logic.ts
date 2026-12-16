@@ -315,19 +315,33 @@ export function computeClassSkillMap(
     .sort((a, b) => b.totalWeight - a.totalWeight || a.skill.localeCompare(b.skill));
 }
 
+const DEFAULT_PUBLIC_CLASS_CODE = "XIIPPLG1";
+
 /**
  * Verifikasi kode kelas sederhana di sisi server.
+ * - Jika `expectedSecret` diberikan eksplisit, cocokkan secara ketat terhadap nilai tersebut.
+ * - Di runtime, terima kode yang diatur melalui `CLASS_PASSCODE` / `CLASS_SECRET_CODE`
+ *   (mendukung daftar dipisah koma) sekaligus kode bawaan form publik (`XIIPPLG1`).
  */
 export function verifyClassCode(inputCode: string, expectedSecret?: string): boolean {
-  const secret = (
-    expectedSecret ||
-    process.env.CLASS_PASSCODE ||
-    process.env.CLASS_SECRET_CODE ||
-    "XIIPPLG1"
-  )
-    .trim()
-    .toUpperCase();
-  return inputCode.trim().toUpperCase() === secret;
+  const normalizedInput = inputCode.trim().toUpperCase();
+  if (!normalizedInput) return false;
+
+  if (expectedSecret !== undefined) {
+    const normalizedExpected = expectedSecret.trim().toUpperCase();
+    return normalizedExpected.length > 0 && normalizedInput === normalizedExpected;
+  }
+
+  const allowedCodes = new Set<string>([DEFAULT_PUBLIC_CLASS_CODE]);
+  for (const rawEnv of [process.env.CLASS_PASSCODE, process.env.CLASS_SECRET_CODE]) {
+    if (!rawEnv) continue;
+    for (const token of rawEnv.split(",")) {
+      const normalized = token.trim().toUpperCase();
+      if (normalized) allowedCodes.add(normalized);
+    }
+  }
+
+  return allowedCodes.has(normalizedInput);
 }
 
 // Skema Validasi Zod untuk Semua Kiriman Publik

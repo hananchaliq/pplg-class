@@ -537,13 +537,19 @@ export function KenanganClient({
           honeypot: "",
         }),
       });
-      const json = await res.json();
-      const feedbackMsg = json.ok
-        ? json.message
-        : json.error || "Gagal mengirim catatan Buku Kenangan.";
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        message?: string;
+        error?: string;
+      } | null;
+      const ok = Boolean(res.ok && json?.ok);
+      const feedbackMsg = ok
+        ? json?.message || "Catatan Buku Kenangan berhasil dikirim."
+        : json?.error ||
+          `Gagal mengirim catatan Buku Kenangan (HTTP ${res.status}).`;
       setMemFeedback(feedbackMsg);
-      pushToast(feedbackMsg, json.ok ? "success" : "error");
-      if (json.ok) {
+      pushToast(feedbackMsg, ok ? "success" : "error");
+      if (ok) {
         setMemMessage("");
         notifyPublicDataUpdated();
         void refresh();
@@ -574,13 +580,18 @@ export function KenanganClient({
           honeypot: "",
         }),
       });
-      const json = await res.json();
-      const feedbackMsg = json.ok
-        ? json.message
-        : json.error || "Gagal menyegel kapsul waktu.";
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        message?: string;
+        error?: string;
+      } | null;
+      const ok = Boolean(res.ok && json?.ok);
+      const feedbackMsg = ok
+        ? json?.message || "Kapsul waktu berhasil disegel."
+        : json?.error || `Gagal menyegel kapsul waktu (HTTP ${res.status}).`;
       setCapFeedback(feedbackMsg);
-      pushToast(feedbackMsg, json.ok ? "success" : "error");
-      if (json.ok) {
+      pushToast(feedbackMsg, ok ? "success" : "error");
+      if (ok) {
         setCapMessage("");
         notifyPublicDataUpdated();
         void refresh();
@@ -610,13 +621,18 @@ export function KenanganClient({
           honeypot: "",
         }),
       });
-      const json = await res.json();
-      const feedbackMsg = json.ok
-        ? json.message
-        : json.error || "Gagal mengirim ucapan.";
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        message?: string;
+        error?: string;
+      } | null;
+      const ok = Boolean(res.ok && json?.ok);
+      const feedbackMsg = ok
+        ? json?.message || "Ucapan terima kasih berhasil dikirim."
+        : json?.error || `Gagal mengirim ucapan (HTTP ${res.status}).`;
       setThFeedback(feedbackMsg);
-      pushToast(feedbackMsg, json.ok ? "success" : "error");
-      if (json.ok) {
+      pushToast(feedbackMsg, ok ? "success" : "error");
+      if (ok) {
         setThMessage("");
         notifyPublicDataUpdated();
         void refresh();
