@@ -67,18 +67,18 @@ export function DbConnectionGuard({
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6">
-      <div className="overflow-hidden rounded-3xl border-2 border-primary/50 bg-card text-card-foreground shadow-xl">
-        <div className="ikat-divider" aria-hidden="true" />
+      <div className="overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-sm">
+        <div className="h-1 w-full bg-primary" aria-hidden="true" />
 
-        <div className="p-6 sm:p-10">
+        <div className="p-6 sm:p-8">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-3">
-              <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                <ServerCrash className="size-6" />
+              <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                <ServerCrash className="size-5" aria-hidden="true" />
               </div>
               <div>
-                <p className="font-mono text-xs font-bold uppercase tracking-widest text-muted-foreground">
-                  Peringatan Koneksi Firebase Firestore
+                <p className="font-mono text-xs font-medium text-primary">
+                  Koneksi Firebase Cloud Firestore
                 </p>
                 <h1 className="mt-0.5 font-serif text-2xl font-bold text-foreground sm:text-3xl">
                   Database Firebase Belum Terhubung
@@ -90,13 +90,14 @@ export function DbConnectionGuard({
               type="button"
               disabled={checking}
               onClick={handleRecheckConnection}
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-border bg-background px-4 py-2 text-xs font-semibold text-foreground transition hover:bg-muted disabled:opacity-50"
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               <RefreshCw
+                aria-hidden="true"
                 className={`size-4 ${checking ? "animate-spin" : ""}`}
               />
               <span>
-                {checking ? "Memeriksa..." : "Cek Ulang Koneksi Firestore"}
+                {checking ? "Memeriksa…" : "Cek Ulang Koneksi Firestore"}
               </span>
             </button>
           </div>
@@ -125,10 +126,10 @@ export function DbConnectionGuard({
             </div>
           )}
 
-          <div className="mt-6 rounded-2xl border border-border bg-background p-5 sm:p-6">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary">
-              <Flame className="size-4" />
-              <span>Checklist Konfigurasi Environment (.env.local / Vercel)</span>
+          <div className="mt-6 rounded-xl border border-border bg-secondary/40 p-5 sm:p-6">
+            <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+              <Flame className="size-4" aria-hidden="true" />
+              <span>Checklist konfigurasi environment (.env.local / Vercel)</span>
             </div>
             <ul className="mt-3 space-y-2 text-xs leading-relaxed text-muted-foreground">
               <li className="flex items-start gap-2">

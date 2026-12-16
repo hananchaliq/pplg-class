@@ -4,6 +4,7 @@ import * as React from "react";
 import dynamic from "next/dynamic";
 import { motion, AnimatePresence } from "motion/react";
 import {
+  Box,
   Camera,
   ChevronLeft,
   ChevronRight,
@@ -15,6 +16,8 @@ import {
   Newspaper,
 } from "lucide-react";
 import { PaginationBar } from "@/components/ui/pagination-bar";
+import { PageHeader } from "@/components/ui/page-header";
+import { useVisualTier } from "@/lib/visual-tier";
 import {
   ImageCropperModal,
   readFileAsDataUrl,
@@ -30,9 +33,28 @@ import {
   notifyPublicDataUpdated,
 } from "@/lib/use-public-data";
 import { MOTION_DURATION, MOTION_EASE } from "@/lib/motion-tokens";
-import { MonochromeShimmer, SplitLineHeading } from "@/components/ui/motion-primitives";
+import { MonochromeShimmer } from "@/components/ui/motion-primitives";
 import { useEditorialToast } from "@/components/ui/editorial-toast";
 import type { MomentPhase, MomentRow } from "@/lib/types";
+
+const GaleriSceneHD = dynamic(
+  () =>
+    import("@/components/galeri/galeri-scene-hd").then(
+      (mod) => mod.GaleriSceneHD
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        data-dynamic-loading="true"
+        aria-hidden="true"
+        className="flex h-[460px] w-full items-center justify-center rounded-2xl border border-border bg-secondary/50 p-4 sm:h-[630px]"
+      >
+        <MonochromeShimmer className="h-[380px] w-full max-w-4xl rounded-xl" />
+      </div>
+    ),
+  }
+);
 
 const KoranGaleri = dynamic(
   () =>
@@ -86,10 +108,20 @@ export function GaleriClient({
   const gridSectionRef = React.useRef<HTMLElement | null>(null);
 
   const { toast } = useEditorialToast();
+  const { tier, isClientReady } = useVisualTier();
   const [activePhase, setActivePhase] = React.useState<MomentPhase>("XII");
   const [activeCategory, setActiveCategory] = React.useState<string>("Semua");
-  const [showAllGrid, setShowAllGrid] = React.useState(false);
+  const [viewMode, setViewMode] = React.useState<"3d" | "koran" | "grid">("koran");
+  const [selected3DMoment, setSelected3DMoment] = React.useState<MomentRow | null>(null);
   const [lightboxIndex, setLightboxIndex] = React.useState<number | null>(null);
+  const userToggledModeRef = React.useRef(false);
+
+  React.useEffect(() => {
+    if (!isClientReady || userToggledModeRef.current) return;
+    setViewMode(tier === "hd" ? "3d" : "koran");
+  }, [tier, isClientReady]);
+
+  const showAllGrid = viewMode === "grid";
 
   const [momentPage, setMomentPage] = React.useState(1);
   const MOMENTS_PER_PAGE = 8;
@@ -175,7 +207,8 @@ export function GaleriClient({
   }, [listSourceMoments, momentPage, totalMomentPages]);
 
   const handleOpenAllGrid = () => {
-    setShowAllGrid(true);
+    userToggledModeRef.current = true;
+    setViewMode("grid");
     setMomentPage(1);
     window.setTimeout(() => {
       gridSectionRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -288,105 +321,143 @@ export function GaleriClient({
     lightboxIndex !== null ? (filteredMoments[lightboxIndex] ?? null) : null;
 
   return (
-    <div className="mx-auto max-w-7xl px-3.5 py-6 sm:px-6 sm:py-10">
-      {/* Header Halaman Galeri Koran */}
-      <div className="flex flex-col items-start justify-between gap-3.5 sm:flex-row sm:items-end">
-        <div>
-          <p className="font-mono text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-            Edisi Cetak Tiga Tahun · {moments.length} Arsip Foto
-          </p>
-          <SplitLineHeading
-            as="h1"
-            className="mt-1 font-serif text-3xl font-bold tracking-tight text-foreground sm:text-4xl [text-wrap:balance]"
-          >
-            Galeri Kenangan Bersama
-          </SplitLineHeading>
-          <p className="mt-1 font-sans text-xs sm:text-sm leading-relaxed text-muted-foreground">
-            Lembaran koran cetak jadul kecreaman dan arsip foto vintage Kelas X, XI, hingga XII PPLG 1 MAKN Ende.
-          </p>
-        </div>
-
-        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={() => {
-              setShowAllGrid((prev) => !prev);
-              setMomentPage(1);
-            }}
-            className="inline-flex min-h-[42px] w-full sm:w-auto items-center justify-center gap-2 rounded-lg border border-border bg-card px-3.5 py-2 font-sans text-xs font-semibold text-foreground transition-colors hover:bg-muted whitespace-nowrap shrink-0"
-          >
-            {showAllGrid ? (
-              <Newspaper className="size-4 shrink-0 text-foreground" />
-            ) : (
-              <Grid className="size-4 shrink-0 text-foreground" />
-            )}
-            <span className="truncate">
-              {showAllGrid
-                ? "Mode Koran Kelas"
-                : `Semua Foto (${filteredMoments.length})`}
-            </span>
-          </motion.button>
-
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={() => {
-              setUploadOpen(true);
-              setUploadFeedback(null);
-            }}
-            className="inline-flex min-h-[42px] w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-primary px-3.5 py-2 font-sans text-xs font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90 whitespace-nowrap shrink-0"
-          >
-            <Upload className="size-4 shrink-0" />
-            <span>Unggah Foto</span>
-          </motion.button>
-        </div>
-      </div>
-
-      {/* Filter Kategori */}
-      <div
-        role="group"
-        aria-label="Filter Kategori Momen"
-        className="no-scrollbar mt-5 flex flex-nowrap items-center gap-1.5 overflow-x-auto rounded-xl border border-border bg-card/70 p-1.5 sm:flex-wrap"
-      >
-        {SITE_CONTENT.momentCategories.map((cat) => {
-          const active = activeCategory === cat;
-          return (
-            <motion.button
-              key={cat}
-              type="button"
-              whileHover={{ y: -1.5 }}
-              whileTap={{ scale: 0.96 }}
-              transition={{ type: "spring", stiffness: 380, damping: 24 }}
-              onClick={() => {
-                setActiveCategory(cat);
-                setMomentPage(1);
-              }}
-              className={`relative min-h-[34px] rounded-lg px-3 py-1 font-sans text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                active
-                  ? "text-background font-semibold"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
-              }`}
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
+      <PageHeader
+        context={`Arsip Foto Tiga Tahun — ${moments.length} dokumentasi`}
+        title="Galeri Kenangan Bersama"
+        description="Jelajahi jemuran foto Polaroid 3D interaktif, baca edisi koran kenangan, atau telusuri arsip lengkap Kelas X hingga XII."
+        aside={
+          <>
+            <div
+              role="group"
+              aria-label="Pilih mode tampilan galeri"
+              className="inline-flex items-center rounded-xl border border-border bg-secondary/70 p-1"
             >
-              {active && (
-                <motion.span
-                  layoutId="galeri-cat-pill"
-                  transition={MOTION_EASE.springNav}
-                  className="absolute inset-0 rounded-lg bg-foreground shadow-2xs"
-                  aria-hidden="true"
-                />
-              )}
-              <span className="relative z-10">{cat}</span>
-            </motion.button>
-          );
-        })}
-      </div>
+              {(
+                [
+                  { id: "3d", label: "Galeri 3D", icon: Box },
+                  { id: "koran", label: "Koran", icon: Newspaper },
+                  { id: "grid", label: "Grid", icon: Grid },
+                ] as const
+              ).map(({ id, label, icon: Icon }) => {
+                const active = viewMode === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      userToggledModeRef.current = true;
+                      setViewMode(id);
+                      setMomentPage(1);
+                    }}
+                    className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      active
+                        ? "border-primary/40 bg-card text-primary shadow-2xs"
+                        : "border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground"
+                    }`}
+                  >
+                    <Icon className="size-3.5" aria-hidden="true" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-      {/* Koran Kelas Interaktif (LeafThrough) */}
-      {!showAllGrid && (
-        <div className="mt-5">
+            <button
+              type="button"
+              onClick={() => {
+                setUploadOpen(true);
+                setUploadFeedback(null);
+              }}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-2xs transition-opacity hover:opacity-90 whitespace-nowrap"
+            >
+              <Upload className="size-4 shrink-0" aria-hidden="true" />
+              <span>Unggah Foto</span>
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          {/* Filter Kategori */}
+          <div
+            role="group"
+            aria-label="Filter kategori momen"
+            className="no-scrollbar flex flex-nowrap items-center gap-1 overflow-x-auto rounded-xl border border-border bg-secondary/60 p-1 sm:flex-wrap"
+          >
+            {SITE_CONTENT.momentCategories.map((cat) => {
+              const active = activeCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    setActiveCategory(cat);
+                    setMomentPage(1);
+                  }}
+                  className={`min-h-[34px] shrink-0 rounded-lg border px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+                    active
+                      ? "border-primary/40 bg-card font-semibold text-primary shadow-2xs"
+                      : "border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground"
+                  }`}
+                >
+                  {cat}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Pemilih Fase Kelas (Untuk Galeri 3D & Filter) */}
+          {viewMode === "3d" && (
+            <div
+              role="group"
+              aria-label="Pilih rak fase kelas 3D"
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-border bg-card p-1"
+            >
+              {(["X", "XI", "XII"] as MomentPhase[]).map((ph) => {
+                const active = activePhase === ph;
+                return (
+                  <button
+                    key={ph}
+                    type="button"
+                    onClick={() => {
+                      setActivePhase(ph);
+                      setMomentPage(1);
+                    }}
+                    className={`min-h-[34px] rounded-lg border px-3 py-1 font-mono text-xs font-semibold transition-colors ${
+                      active
+                        ? "border-primary/40 bg-primary/12 text-primary"
+                        : "border-transparent text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    }`}
+                  >
+                    Kelas {ph}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </PageHeader>
+
+      {/* Ruang 3D Jemuran Polaroid Interaktif */}
+      {viewMode === "3d" && (
+        <div className="mt-6">
+          <GaleriSceneHD
+            moments={filteredMoments}
+            activePhase={activePhase}
+            selectedMoment={selected3DMoment}
+            onSelectMoment={setSelected3DMoment}
+            onOpenLightbox={(m) => {
+              const idx = filteredMoments.findIndex((x) => x.id === m.id);
+              setLightboxIndex(idx >= 0 ? idx : 0);
+            }}
+          />
+        </div>
+      )}
+
+      {/* Koran Kelas Interaktif */}
+      {viewMode === "koran" && (
+        <div className="mt-6">
           <KoranGaleri
             moments={filteredMoments}
             activeCategory={activeCategory}
@@ -417,71 +488,54 @@ export function GaleriClient({
               Menampilkan {MOMENTS_PER_PAGE} foto per halaman — ketuk foto untuk melihat detail ukuran penuh.
             </p>
           </div>
-          <motion.button
+          <button
             type="button"
-            whileHover={{ x: 3 }}
-            whileTap={{ scale: 0.96 }}
             onClick={() => {
-              setShowAllGrid((prev) => !prev);
+              userToggledModeRef.current = true;
+              setViewMode((prev) => (prev === "grid" ? "3d" : "grid"));
               setMomentPage(1);
             }}
-            className="font-sans text-xs font-semibold text-foreground hover:underline whitespace-nowrap"
+            className="font-sans text-xs font-semibold text-primary hover:underline whitespace-nowrap"
           >
             {showAllGrid
-              ? `← Kembali ke Koran Kelas ${activePhase}`
-              : `Lihat Semua ${filteredMoments.length} Foto →`}
-          </motion.button>
+              ? `Kembali ke Galeri 3D Kelas ${activePhase}`
+              : `Lihat Semua ${filteredMoments.length} Foto`}
+          </button>
         </div>
 
         <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-          {pagedMoments.map((m, idx) => {
+          {pagedMoments.map((m) => {
             const globalIdx = filteredMoments.findIndex((x) => x.id === m.id);
-            const naturalRot =
-              idx % 3 === 0
-                ? "-rotate-1"
-                : idx % 3 === 1
-                  ? "rotate-1"
-                  : "rotate-0";
             return (
-              <motion.button
+              <button
                 key={m.id}
                 type="button"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{
-                  duration: MOTION_DURATION.medium,
-                  delay: idx * 0.04,
-                  ease: MOTION_EASE.editorial,
-                }}
-                whileHover={{ y: -3, rotate: 0, scale: 1.015 }}
-                whileTap={{ scale: 0.98 }}
-                data-cursor="LIHAT"
                 onClick={() => setLightboxIndex(globalIdx >= 0 ? globalIdx : 0)}
-                className={`real-photo-paper editorial-card-lux group flex flex-col justify-between rounded-xl p-3 pb-4 text-left transition-transform focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring ${naturalRot}`}
+                className="real-photo-paper group flex flex-col justify-between rounded-xl p-3 pb-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
               >
                 <div>
-                  <div className="photo-gloss-sheen relative aspect-[4/3] w-full overflow-hidden rounded-lg border border-border bg-muted">
+                  <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg border border-border bg-secondary">
                     <img
                       src={m.image_url}
                       alt={m.caption}
                       crossOrigin="anonymous"
                       referrerPolicy="no-referrer"
                       loading="lazy"
-                      className="public-film-photo size-full object-cover transition-transform duration-500 group-hover:scale-103"
+                      className="public-film-photo size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                     />
                   </div>
-                  <p className="mt-3 line-clamp-2 font-serif text-sm sm:text-base font-bold leading-snug text-foreground">
+                  <p className="mt-3 line-clamp-2 font-serif text-sm font-bold leading-snug text-foreground sm:text-base">
                     {m.caption}
                   </p>
                 </div>
 
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-1 border-t border-dashed border-border pt-2 font-mono text-[11px] font-semibold text-muted-foreground">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-1 border-t border-border/70 pt-2 font-mono text-[11px] font-medium text-muted-foreground">
                   <span>
-                    Kelas {m.phase} · {m.category}
+                    Kelas {m.phase} — {m.category}
                   </span>
                   <span className="tabular-nums">{m.taken_at}</span>
                 </div>
-              </motion.button>
+              </button>
             );
           })}
         </div>
@@ -509,7 +563,7 @@ export function GaleriClient({
             aria-modal="true"
             aria-label="Peninjau Kertas Foto Ukuran Penuh"
             onClick={() => setLightboxIndex(null)}
-            className="fixed inset-0 z-50 flex items-end justify-center bg-[#241E18]/80 p-0 backdrop-blur-xs sm:items-center sm:p-6"
+            className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/60 p-0 backdrop-blur-[2px] sm:items-center sm:p-6"
           >
             <motion.div
               key={currentLightboxMoment.id}
@@ -615,7 +669,7 @@ export function GaleriClient({
             role="dialog"
             aria-modal="true"
             aria-labelledby="upload-moment-title"
-            className="fixed inset-0 z-50 flex items-end justify-center bg-[#241E18]/70 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+            className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
@@ -686,7 +740,7 @@ export function GaleriClient({
                       />
                     </div>
                     <p className="font-sans text-xs text-muted-foreground">
-                      ✓ Foto terkompresi siap diunggah ke Vercel Blob
+                      Foto terkompresi siap diunggah ke Firebase Firestore
                       {compressedInfo ? ` (${compressedInfo})` : ""}.
                     </p>
                   </div>

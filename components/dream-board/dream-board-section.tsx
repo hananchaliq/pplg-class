@@ -12,7 +12,11 @@ import {
   getAlbumTulisFont,
 } from "@/lib/class-meta";
 import { createSafeWebGLRenderer } from "@/lib/three-renderer";
-import { isSoftwareWebGL, useVisualTier } from "@/lib/visual-tier";
+import {
+  getAdaptiveDpr,
+  isSoftwareWebGL,
+  useVisualTier,
+} from "@/lib/visual-tier";
 import {
   Sparkles,
   Pin,
@@ -449,8 +453,9 @@ export function DreamBoardSection({
     [poses, students]
   );
 
-  const { tier, isManualOverride } = useVisualTier();
+  const { tier, isClientReady } = useVisualTier();
   const [viewMode, setViewMode] = React.useState<"bento" | "board3d">("bento");
+  const userToggledViewRef = React.useRef(false);
   const [searchQuery, setSearchQuery] = React.useState("");
   const [boardFinish, setBoardFinish] = React.useState<
     "whiteboard" | "chalkboard"
@@ -478,14 +483,13 @@ export function DreamBoardSection({
     ry: 0,
   });
 
-  // Sync with global 3D/2D Navbar button when user manually toggles it
-  const prevGlobalTierRef = React.useRef(tier);
+  // Default otomatis ke Papan 3D saat visual tier === "hd", tetap sinkron bila user mengganti 3D/2D di Navbar
   React.useEffect(() => {
-    if (prevGlobalTierRef.current !== tier && isManualOverride) {
-      prevGlobalTierRef.current = tier;
+    if (!isClientReady) return;
+    if (!userToggledViewRef.current) {
       setViewMode(tier === "hd" ? "board3d" : "bento");
     }
-  }, [tier, isManualOverride]);
+  }, [tier, isClientReady]);
 
   // Refs synced for the Three.js loop
   const hoveredIndexRef = React.useRef<number | null>(null);
@@ -613,12 +617,10 @@ export function DreamBoardSection({
     const renderer = safeRenderer;
 
     renderer.setSize(width, height);
-    renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2)
-    );
+    renderer.setPixelRatio(getAdaptiveDpr(isSoftwareGl));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.06;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -642,12 +644,12 @@ export function DreamBoardSection({
     studioEnv.dispose();
     pmremGenerator.dispose();
 
-    // Pencahayaan Ruang Kelas Hangat & Cerah
-    const hemiLight = new THREE.HemisphereLight(0xfffdf7, 0xd4b692, 1.45);
+    // Pencahayaan Studio 60-30-10: daylight key + warm fill + Kelimutu Teal rim separation
+    const hemiLight = new THREE.HemisphereLight(0xf6faf9, 0x1e2c32, 1.38);
     hemiLight.position.set(0, 8, 0);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff5e4, 1.9);
+    const keyLight = new THREE.DirectionalLight(0xfafcf9, 1.85);
     keyLight.position.set(5.5, 7.5, 9.0);
     if (!isSoftwareGl) {
       keyLight.castShadow = true;
@@ -658,11 +660,11 @@ export function DreamBoardSection({
     }
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xffead0, 0.98);
+    const fillLight = new THREE.DirectionalLight(0xeef5f4, 0.92);
     fillLight.position.set(-7.0, 2.5, 6.0);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0xdbeafe, 0.72);
+    const rimLight = new THREE.DirectionalLight(0x4cc5cd, 0.78);
     rimLight.position.set(0, -6.0, 5.0);
     scene.add(rimLight);
 
@@ -1344,6 +1346,11 @@ export function DreamBoardSection({
         }
       }
 
+      if (routeTransitionStopped || !isInViewport || document.hidden) {
+        isLoopRunning = false;
+        return;
+      }
+      isLoopRunning = true;
       renderer.render(scene, camera);
       if (isSoftwareGl) {
         afterDraw(tick);
@@ -1353,8 +1360,51 @@ export function DreamBoardSection({
     };
 
     let routeTransitionStopped = false;
+    let isInViewport = true;
+    let isLoopRunning = false;
+
+    const resumeLoop = () => {
+      if (routeTransitionStopped || !isInViewport || document.hidden || isLoopRunning) {
+        return;
+      }
+      isLoopRunning = true;
+      tick();
+    };
+
+    const viewportObserver = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        isInViewport = entry.isIntersecting;
+        if (isInViewport) resumeLoop();
+      },
+      { threshold: 0.05 }
+    );
+    viewportObserver.observe(container);
+
+    const onVisibilityChange = () => {
+      if (!document.hidden) resumeLoop();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      isLoopRunning = false;
+      window.cancelAnimationFrame(frameId);
+      window.clearTimeout(frameId);
+    };
+    const onContextRestored = () => {
+      resumeLoop();
+    };
+    renderer.domElement.addEventListener("webglcontextlost", onContextLost);
+    renderer.domElement.addEventListener(
+      "webglcontextrestored",
+      onContextRestored
+    );
+
     const onRouteTransitionStart = () => {
       routeTransitionStopped = true;
+      isLoopRunning = false;
       window.cancelAnimationFrame(frameId);
       window.clearTimeout(frameId);
     };
@@ -1370,11 +1420,7 @@ export function DreamBoardSection({
       })
     );
 
-    const wrappedTick = () => {
-      if (routeTransitionStopped) return;
-      tick();
-    };
-    wrappedTick();
+    resumeLoop();
     window.dispatchEvent(
       new CustomEvent("app:scene-progress", {
         detail: {
@@ -1388,13 +1434,21 @@ export function DreamBoardSection({
       if (!routeTransitionStopped) {
         window.dispatchEvent(new CustomEvent("app:scene-ready"));
       }
-    }, 280);
+    }, 120);
 
     return () => {
       routeTransitionStopped = true;
+      isLoopRunning = false;
       window.cancelAnimationFrame(frameId);
       window.clearTimeout(frameId);
       window.clearTimeout(curtainTimer);
+      viewportObserver.disconnect();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      renderer.domElement.removeEventListener("webglcontextlost", onContextLost);
+      renderer.domElement.removeEventListener(
+        "webglcontextrestored",
+        onContextRestored
+      );
       window.removeEventListener("resize", onResize);
       window.removeEventListener(
         "app:route-transition-start",
@@ -1491,69 +1545,73 @@ export function DreamBoardSection({
       aria-labelledby="heading-papan-cita-cita"
       className="mx-auto max-w-[1320px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8"
     >
-      {/* Top Editorial Header & High-Contrast Control Bar */}
+      {/* Top Header & Interactive Controls */}
       <div className="flex flex-col gap-5 border-b border-border pb-6 lg:flex-row lg:items-end lg:justify-between">
-        <div className="min-w-0">
-          <p className="font-mono text-xs uppercase tracking-[0.22em] text-muted-foreground">
-            ARSIP IMPIAN · XII PPLG 1 · MAKN ENDE
+        <div className="min-w-0 max-w-2xl">
+          <p className="inline-flex items-center gap-2 font-mono text-xs font-medium text-primary">
+            <span aria-hidden="true" className="inline-block size-1.5 rounded-full bg-primary" />
+            <span>Arsip Impian — XII PPLG 1 MAKN Ende</span>
           </p>
           <h1
             id="heading-papan-cita-cita"
-            className="mt-1.5 font-serif text-3xl font-bold tracking-tight text-foreground sm:text-4xl lg:text-[2.75rem] lg:leading-[1.08]"
+            className="mt-1.5 font-serif text-3xl font-bold tracking-tight text-foreground sm:text-4xl lg:text-[2.65rem] lg:leading-[1.08]"
           >
-            Papan Cita-Cita &amp; Harapan.
+            Papan Cita-Cita &amp; Harapan
           </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-            Catatan target masa depan angkatan UNO. Pilih kartu catatan untuk
-            membaca alasan lengkap atau kirim doa semangat untuk sahabatmu.
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+            Catatan target masa depan angkatan UNO. Pilih kertas pada papan 3D atau daftar kartu untuk membaca alasan lengkap dan kirim doa sahabat.
           </p>
         </div>
 
-        {/* High-Contrast Interactive Controls (Search + Bento/3D Toggle + Create Button) */}
+        {/* Search + View Switcher + Create CTA */}
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative flex-1 sm:w-60 sm:flex-initial">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <div className="relative flex-1 sm:w-56 sm:flex-initial">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama atau cita-cita..."
+              placeholder="Cari nama atau cita-cita…"
               aria-label="Cari nama siswa atau cita-cita"
-              className="h-10 w-full rounded-xl border border-border bg-card pr-3 pl-9 text-xs font-medium text-foreground placeholder:text-muted-foreground focus:border-foreground focus:outline-none"
+              className="h-10 w-full rounded-xl border border-border bg-card pr-3 pl-9 text-xs font-medium text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
             />
           </div>
 
           <div
             role="group"
             aria-label="Pilih mode tampilan papan cita-cita"
-            className="inline-flex h-10 items-center rounded-xl border border-border bg-card p-1"
+            className="inline-flex h-10 items-center rounded-xl border border-border bg-secondary/70 p-1"
           >
             <button
               type="button"
-              onClick={() => setViewMode("bento")}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${
-                viewMode === "bento"
-                  ? "bg-[#141413] text-[#F3F1EA] dark:bg-[#F3F1EA] dark:text-[#141413]"
-                  : "text-muted-foreground hover:text-foreground"
+              onClick={() => {
+                userToggledViewRef.current = true;
+                setViewMode("board3d");
+                setZoomedIndex(null);
+              }}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                viewMode === "board3d"
+                  ? "border-primary/40 bg-card text-primary shadow-2xs"
+                  : "border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground"
               }`}
             >
-              <LayoutGrid className="size-3.5" />
-              <span>Bento Board</span>
+              <Box className="size-3.5" aria-hidden="true" />
+              <span>Papan 3D</span>
             </button>
             <button
               type="button"
               onClick={() => {
-                setViewMode("board3d");
-                setZoomedIndex(null);
+                userToggledViewRef.current = true;
+                setViewMode("bento");
               }}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${
-                viewMode === "board3d"
-                  ? "bg-[#141413] text-[#F3F1EA] dark:bg-[#F3F1EA] dark:text-[#141413]"
-                  : "text-muted-foreground hover:text-foreground"
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                viewMode === "bento"
+                  ? "border-primary/40 bg-card text-primary shadow-2xs"
+                  : "border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground"
               }`}
             >
-              <Box className="size-3.5" />
-              <span>Papan 3D</span>
+              <LayoutGrid className="size-3.5" aria-hidden="true" />
+              <span>Kartu</span>
             </button>
           </div>
 
@@ -1561,85 +1619,60 @@ export function DreamBoardSection({
             <button
               type="button"
               onClick={onOpenSubmitDreamModal}
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#141413] px-4 text-xs font-semibold text-[#F3F1EA] shadow-xs transition hover:opacity-90 dark:bg-[#F3F1EA] dark:text-[#141413]"
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-2xs transition-opacity hover:opacity-90"
             >
-              <Plus className="size-4" />
+              <Plus className="size-4" aria-hidden="true" />
               <span>Tempel Cita-Cita</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* Main 12-Column Asymmetric Bento Grid (Inspired by iDraft & Nexus References) */}
+      {/* Main 12-Column Layout */}
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-        {/* LEFT COLUMN (4 Cols): High-Contrast Dark Overview Card + Spotlight Reader Card */}
-        <div className="space-y-5 lg:col-span-4 lg:sticky lg:top-24">
-          {/* Card 1: Dark Overview Bento Card (iDraft "Overall Information" Style) */}
-          <div className="rounded-3xl border border-[#2A2926] bg-[#141413] p-6 text-[#F3F1EA] shadow-lg">
+        {/* LEFT COLUMN (4 Cols): Concise Summary + Spotlight Reader Card */}
+        <div className="space-y-4 lg:col-span-4 lg:sticky lg:top-20">
+          <div className="rounded-2xl border border-border bg-card p-5 shadow-2xs">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-serif text-base font-bold tracking-tight text-[#F3F1EA]">
+              <span className="font-serif text-base font-bold text-foreground">
                 Ringkasan Impian
               </span>
-              <span className="font-mono text-[11px] uppercase tracking-widest text-[#A8A49B]">
-                XII PPLG 1 · &apos;27
+              <span className="font-mono text-[11px] font-medium text-primary">
+                XII PPLG 1 — 2027
               </span>
             </div>
 
-            <div className="mt-5 grid grid-cols-2 gap-4 border-b border-white/10 pb-5">
-              <div className=" flex items-baseline gap-2.5">
-                <span className="font-mono text-4xl font-bold tabular-nums tracking-tight text-[#F3F1EA]">
+            <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-xl bg-secondary/70 px-2 py-2.5">
+                <dt className="text-[11px] font-medium text-muted-foreground">
+                  Total
+                </dt>
+                <dd className="mt-0.5 font-mono text-xl font-bold tabular-nums text-foreground">
                   {orderedStudents.length}
-                </span>
-                <span className="text-xs leading-tight text-[#A8A49B]">
-                  Kertas impian
-                  <br />
-                  tertempel
-                </span>
+                </dd>
               </div>
-              <div className="flex items-baseline gap-2.5 border-l border-white/10 pl-4">
-                <span className="font-mono text-4xl font-bold tabular-nums tracking-tight text-[#F3F1EA]">
+              <div className="rounded-xl bg-secondary/70 px-2 py-2.5">
+                <dt className="text-[11px] font-medium text-muted-foreground">
+                  Tampil
+                </dt>
+                <dd className="mt-0.5 font-mono text-xl font-bold tabular-nums text-foreground">
                   {filteredIndexedStudents.length}
-                </span>
-                <span className="text-xs leading-tight text-[#A8A49B]">
-                  Catatan
-                  <br />
-                  ditampilkan
-                </span>
+                </dd>
               </div>
-            </div>
-
-            {/* 3 Sub-cards inside the Dark Card (Matching iDraft 28/14/11 Sub-cards) */}
-            <div className="mt-5 grid grid-cols-3 gap-2.5">
-              <div className="rounded-2xl bg-[#22211F] px-3 py-3.5 text-center border border-white/8">
-                <p className="font-mono text-xl font-bold tabular-nums text-[#F3F1EA]">
-                  {orderedStudents.length}
-                </p>
-                <p className="mt-0.5 text-[11px] font-medium text-[#A8A49B]">
-                  Siswa UNO
-                </p>
-              </div>
-              <div className="rounded-2xl bg-[#22211F] px-3 py-3.5 text-center border border-white/8">
-                <p className="font-mono text-xl font-bold tabular-nums text-[#F3F1EA]">
-                  2027
-                </p>
-                <p className="mt-0.5 text-[11px] font-medium text-[#A8A49B]">
-                  Target Lulus
-                </p>
-              </div>
-              <div className="rounded-2xl bg-[#F3F1EA] px-3 py-3.5 text-center text-[#141413]">
-                <p className="font-mono text-xl font-bold tabular-nums">
+              <div className="rounded-xl bg-primary/10 px-2 py-2.5">
+                <dt className="text-[11px] font-medium text-primary">
+                  Sorotan
+                </dt>
+                <dd className="mt-0.5 font-mono text-xl font-bold tabular-nums text-primary">
                   #{String(spotlightStudent?.roll_no ?? 1).padStart(2, "0")}
-                </p>
-                <p className="mt-0.5 text-[11px] font-semibold opacity-75">
-                  Sorotan Aktif
-                </p>
+                </dd>
               </div>
-            </div>
+            </dl>
           </div>
 
           {/* Card 2: Active Spotlight Note Reader Card */}
           {spotlightStudent && (
-            <div className="rounded-3xl border border-border bg-card p-6 shadow-sm">
+            <div className="rounded-2xl border border-border bg-card p-5 shadow-2xs">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-3">
                   <img
@@ -1687,7 +1720,7 @@ export function DreamBoardSection({
                         setIsEditingModal((v) => !v);
                       }}
                       aria-label="Sunting catatan mimpi"
-                      className="inline-flex size-8 items-center justify-center rounded-lg bg-[#141413] text-[#F3F1EA] dark:bg-[#F3F1EA] dark:text-[#141413]"
+                      className="inline-flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground"
                     >
                       <Edit3 className="size-3.5" />
                     </button>
@@ -1779,7 +1812,7 @@ export function DreamBoardSection({
                   <button
                     type="submit"
                     disabled={isSavingEdit}
-                    className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#141413] px-3 text-xs font-semibold text-[#F3F1EA] dark:bg-[#F3F1EA] dark:text-[#141413]"
+                    className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground"
                   >
                     <Save className="size-3.5" />
                     <span>Simpan Perubahan</span>
@@ -1815,7 +1848,7 @@ export function DreamBoardSection({
                       <button
                         type="button"
                         onClick={() => onOpenCheerModal(spotlightStudent)}
-                        className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-[#141413] px-4 text-xs font-semibold text-[#F3F1EA] transition hover:opacity-90 dark:bg-[#F3F1EA] dark:text-[#141413]"
+                        className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
                       >
                         <MessageSquareHeart className="size-3.5" />
                         <span>
@@ -1918,10 +1951,10 @@ export function DreamBoardSection({
                           setIsEditingModal(false);
                           setZoomedIndex(idx);
                         }}
-                        className={`group relative flex cursor-pointer flex-col justify-between rounded-3xl border p-5 transition-all ${
+                        className={`group relative flex cursor-pointer flex-col justify-between rounded-2xl border p-5 transition-colors ${
                           isSelected
-                            ? "border-[#141413] bg-card ring-2 ring-[#141413] shadow-md dark:border-[#F3F1EA] dark:ring-[#F3F1EA]"
-                            : "border-border bg-card/95 shadow-2xs hover:border-foreground/45 hover:shadow-sm"
+                            ? "border-primary bg-card ring-2 ring-primary/30 shadow-xs"
+                            : "border-border bg-card hover:border-primary/45"
                         }`}
                       >
                         {/* Top Bar: Number Swatch + Student Identity + Action Corner */}

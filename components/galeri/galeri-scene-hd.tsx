@@ -282,11 +282,11 @@ export function GaleriSceneHD({
       const wallWidth = wallEndX - wallStartX;
       const wallCenterX = (wallStartX + wallEndX) * 0.5;
 
-      // Dinding tiga nuansa (X: krem hangat, XI: hijau redup, XII: marun senja)
+      // Dinding ruang gelap 3 fase selaras palet 60-30-10 Kelimutu Slate
       const wallColors = [
-        { y: 3.2, color: 0x3a2b20 },
-        { y: 0, color: 0x243026 },
-        { y: -3.2, color: 0x38201b },
+        { y: 3.2, color: 0x162228 },
+        { y: 0, color: 0x11272b },
+        { y: -3.2, color: 0x141d23 },
       ];
 
       wallColors.forEach((w) => {
@@ -839,33 +839,37 @@ export function GaleriSceneHD({
       className="relative w-full h-[460px] sm:h-[630px]"
     >
       {/* Bar Info Fase di Kiri Atas */}
-      <div className="pointer-events-none absolute top-2.5 left-2.5 sm:top-3.5 sm:left-3.5 z-10 flex items-center gap-2 rounded-xl border border-[#463629] bg-[#231912]/90 px-2.5 py-1 sm:px-3 sm:py-1.5 text-[11px] sm:text-xs text-[#f2e6d5] shadow-md backdrop-blur-xs">
-        <span className="font-serif font-bold text-[#f3ca82]">
-          Fase Kelas {activePhase}
+      <div className="pointer-events-none absolute top-3 left-3 z-10 flex items-center gap-2 rounded-xl border border-border/70 bg-card/92 px-3 py-1.5 text-xs text-foreground shadow-md">
+        <span className="font-serif font-bold text-primary">
+          Kelas {activePhase}
         </span>
-        <span aria-hidden="true">·</span>
-        <span>{currentBounds.items.length} Foto</span>
+        <span aria-hidden="true" className="text-muted-foreground">
+          —
+        </span>
+        <span className="font-mono text-[11px] font-medium text-muted-foreground">
+          {currentBounds.items.length} foto
+        </span>
       </div>
 
-      {/* Pop-Up Panel Baca Jelas Saat Foto Diklik di 3D (Di Mobile Berada di Atas Slider Bawah agar Tidak Menutupi Badge Atas) */}
+      {/* Pop-Up Panel Baca Jelas Saat Foto Diklik di 3D */}
       {selectedMoment && (
-        <div className="pointer-events-auto absolute inset-x-2.5 bottom-16 sm:inset-x-auto sm:bottom-auto sm:top-3.5 sm:right-3.5 z-20 sm:w-[340px] rounded-2xl border border-[#cbb799] bg-[#fbf5e8]/95 p-3 sm:p-3.5 text-[#221811] shadow-2xl backdrop-blur-md">
+        <div className="pointer-events-auto absolute inset-x-2.5 bottom-16 z-20 rounded-2xl border border-border bg-card/96 p-3.5 text-card-foreground shadow-xl sm:inset-x-auto sm:top-3.5 sm:right-3.5 sm:bottom-auto sm:w-[340px]">
           <div className="flex items-start justify-between gap-2">
-            <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#8c5a2b]">
-              Fase Kelas {selectedMoment.phase} · {selectedMoment.category}
+            <div className="font-mono text-[11px] font-medium text-primary">
+              Kelas {selectedMoment.phase} — {selectedMoment.category}
             </div>
             <button
               type="button"
               onClick={() => closeZoomRef.current?.()}
               aria-label="Tutup fokus foto"
-              className="inline-flex size-7 items-center justify-center rounded-lg border border-[#d8c3a5] bg-white/80 text-[#221811] hover:bg-[#efe3ce]"
+              className="inline-flex size-8 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
             >
-              <X className="size-3.5" />
+              <X className="size-3.5" aria-hidden="true" />
             </button>
           </div>
 
-          <div className="mt-1.5 sm:mt-2 flex items-center gap-2.5 sm:gap-3">
-            <div className="relative h-14 w-18 sm:h-16 sm:w-20 shrink-0 overflow-hidden rounded-md border border-[#cbb799] bg-[#efe3ce]">
+          <div className="mt-2 flex items-center gap-3">
+            <div className="relative h-16 w-20 shrink-0 overflow-hidden rounded-lg border border-border bg-secondary">
               <img
                 src={selectedMoment.image_url}
                 alt={selectedMoment.caption}
@@ -874,31 +878,31 @@ export function GaleriSceneHD({
               />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="line-clamp-2 sm:line-clamp-none font-serif text-sm sm:text-base font-bold leading-snug text-[#1f1610] break-words">
+              <p className="line-clamp-2 font-serif text-sm font-bold leading-snug text-foreground break-words sm:line-clamp-none sm:text-base">
                 &ldquo;{selectedMoment.caption}&rdquo;
               </p>
-              <p className="mt-0.5 font-mono text-[10px] sm:text-[11px] font-medium text-[#654d38] truncate">
-                Oleh {selectedMoment.uploader_name} · {selectedMoment.taken_at}
+              <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                {selectedMoment.uploader_name} — {selectedMoment.taken_at}
               </p>
             </div>
           </div>
 
-          <div className="mt-2.5 sm:mt-3 flex items-center gap-2">
+          <div className="mt-3 flex items-center gap-2">
             <button
               type="button"
               onClick={() => triggerFlipRef.current?.()}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#bfa582] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#2b1e14] hover:bg-[#f2e5d0]"
+              className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs font-semibold text-foreground transition-colors hover:bg-secondary"
             >
-              <RotateCw className="size-3.5" />
+              <RotateCw className="size-3.5" aria-hidden="true" />
               <span>Balik 3D</span>
             </button>
             {onOpenLightbox && (
               <button
                 type="button"
                 onClick={() => onOpenLightbox(selectedMoment)}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#b96434] px-2.5 py-1.5 text-xs font-semibold text-[#fbf6ec] hover:opacity-95"
+                className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
               >
-                <Maximize2 className="size-3.5" />
+                <Maximize2 className="size-3.5" aria-hidden="true" />
                 <span>Layar Penuh</span>
               </button>
             )}
@@ -907,20 +911,21 @@ export function GaleriSceneHD({
       )}
 
       {/* Kontrol Geser Kiri & Kanan Ringkas */}
-      <div className="pointer-events-auto absolute right-2.5 bottom-2.5 left-2.5 sm:right-3.5 sm:bottom-3.5 sm:left-3.5 z-10 mx-auto flex max-w-xl items-center justify-between gap-1.5 sm:gap-2 rounded-2xl border border-[#463629] bg-[#231912]/92 px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs text-[#f2e6d5] shadow-lg backdrop-blur-xs">
+      <div className="pointer-events-auto absolute right-3 bottom-3 left-3 z-10 mx-auto flex max-w-xl items-center justify-between gap-2 rounded-xl border border-border/80 bg-card/94 px-3 py-2 text-xs text-foreground shadow-lg">
         <button
           type="button"
           onClick={() => nudgePan(-1.7)}
-          className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#5c4736] bg-[#312319] px-2 sm:px-2.5 py-1 font-semibold text-[#f3ca82] transition-colors hover:bg-[#423023] active:scale-95"
+          aria-label="Geser jemuran foto ke kiri"
+          className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 font-semibold text-foreground transition-colors hover:border-primary/45 hover:text-primary active:scale-95"
         >
-          <ChevronLeft className="size-3.5" />
-          <span className="hidden xs:inline">Kiri</span>
+          <ChevronLeft className="size-3.5" aria-hidden="true" />
+          <span className="hidden sm:inline">Kiri</span>
         </button>
 
-        <div className="flex min-w-0 flex-1 flex-col items-center gap-1 px-1.5 sm:px-2">
-          <div className="flex w-full items-center justify-between font-mono text-[10px] text-[#d9c7b0]">
-            <span className="truncate">Geser · Klik: Baca</span>
-            <span className="shrink-0 text-[#f3ca82]">
+        <div className="flex min-w-0 flex-1 flex-col items-center gap-1 px-2">
+          <div className="flex w-full items-center justify-between font-mono text-[10px] text-muted-foreground">
+            <span className="truncate">Seret atau klik foto untuk memperbesar</span>
+            <span className="shrink-0 font-semibold text-primary">
               {activePhase} ({currentBounds.items.length})
             </span>
           </div>
@@ -936,17 +941,18 @@ export function GaleriSceneHD({
               currentBounds.maxPanX
             )}
             onChange={(e) => setPanPosition(Number(e.target.value))}
-            className="h-1.5 w-full cursor-pointer accent-[#e09f4c]"
+            className="h-1.5 w-full cursor-pointer accent-primary"
           />
         </div>
 
         <button
           type="button"
           onClick={() => nudgePan(1.7)}
-          className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#5c4736] bg-[#312319] px-2 sm:px-2.5 py-1 font-semibold text-[#f3ca82] transition-colors hover:bg-[#423023] active:scale-95"
+          aria-label="Geser jemuran foto ke kanan"
+          className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 font-semibold text-foreground transition-colors hover:border-primary/45 hover:text-primary active:scale-95"
         >
-          <span className="hidden xs:inline">Kanan</span>
-          <ChevronRight className="size-3.5" />
+          <span className="hidden sm:inline">Kanan</span>
+          <ChevronRight className="size-3.5" aria-hidden="true" />
         </button>
       </div>
     </SceneShell>

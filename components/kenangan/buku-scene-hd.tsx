@@ -1686,11 +1686,11 @@ export function BukuKenanganSceneHD({
       ]}
       cameraFov={BOOK_FLIP_CONFIG.camera.fov}
       continuous={false}
-      clearColor="#161614"
+      clearColor="#0E1417"
       ariaLabel="Buku Kenangan 3D interaktif XII PPLG 1 dengan efek lipatan halaman book-flip"
       className="relative h-[500px] sm:h-[580px] lg:h-[650px] w-full cursor-grab active:cursor-grabbing select-none"
     >
-      <div className="pointer-events-none absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-border/50 bg-background/85 px-3.5 py-1.5 font-mono text-[10px] sm:text-xs text-foreground shadow-sm">
+      <div className="pointer-events-none absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-border/70 bg-card/92 px-3.5 py-1.5 font-mono text-[10px] font-medium text-foreground shadow-sm sm:text-xs">
         {!isBookOpen
           ? "Ketuk sampul atau tekan Spasi / Panah Kanan untuk membuka"
           : "Seret halaman, klik kiri/kanan, atau pakai tombol ← → / PgUp / PgDn"}

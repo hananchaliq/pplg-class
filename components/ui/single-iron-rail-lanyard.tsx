@@ -175,9 +175,9 @@ export function SingleIronRailLanyard({
 
   if (items.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-border bg-card/60 p-10 text-center">
+      <div className="rounded-2xl border border-dashed border-border bg-card p-10 text-center">
         {eyebrow && (
-          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">
+          <p className="font-mono text-xs font-medium text-primary">
             {eyebrow}
           </p>
         )}
@@ -187,19 +187,18 @@ export function SingleIronRailLanyard({
           </h2>
         )}
         <p className="mt-2 text-xs text-muted-foreground">
-          Belum ada data kartu ID di Firebase Firestore untuk kategori ini (0 data). Silakan tambahkan data melalui Dasbor Admin.
+          Belum ada data kartu ID di Firebase Firestore untuk kategori ini. Tambahkan data melalui Panel Admin.
         </p>
       </div>
     );
   }
 
   return (
-    <div className="relative overflow-hidden rounded-xl border border-border bg-card/85 py-4 shadow-sm">
-
+    <div className="relative overflow-hidden rounded-2xl border border-border bg-card py-4 shadow-2xs">
       {(eyebrow || heading) && (
         <header className="relative z-10 flex flex-col items-center gap-1 px-4 pt-2 text-center sm:px-6">
           {eyebrow && (
-            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">
+            <p className="font-mono text-xs font-medium text-primary">
               {eyebrow}
             </p>
           )}

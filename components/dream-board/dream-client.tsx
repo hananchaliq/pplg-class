@@ -223,23 +223,23 @@ export function DreamBoardClient({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="fixed inset-0 z-50 flex items-end justify-center bg-[#141413]/75 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+            className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
           >
             <motion.div
               key={cheerTargetDream.id}
-              initial={{ opacity: 0, y: 22, scale: 0.96 }}
+              initial={{ opacity: 0, y: 18, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 16, scale: 0.96 }}
+              exit={{ opacity: 0, y: 14, scale: 0.97 }}
               transition={MOTION_EASE.springSheet}
               style={{
-                borderTopColor: cheerTargetDream.paper_color || "#5C5A54",
+                borderTopColor: cheerTargetDream.paper_color || "var(--primary)",
               }}
-              className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-border border-t-[6px] bg-card p-5 text-card-foreground shadow-2xl sm:rounded-2xl sm:p-6"
+              className="max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl border border-border border-t-[5px] bg-card p-5 text-card-foreground shadow-xl sm:rounded-2xl sm:p-6"
             >
               <div className="flex items-start justify-between gap-4 border-b border-border pb-4">
                 <div>
-                  <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Lembar Doa &amp; Semangat Sahabat UNO
+                  <p className="font-mono text-xs font-medium text-primary">
+                    Lembar Doa &amp; Semangat Sahabat
                   </p>
                   <h2
                     id="dream-cheer-title"
@@ -397,20 +397,20 @@ export function DreamBoardClient({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="fixed inset-0 z-50 flex items-end justify-center bg-[#141413]/75 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+            className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
           >
             <motion.div
-              initial={{ opacity: 0, y: 22, scale: 0.96 }}
+              initial={{ opacity: 0, y: 18, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 16, scale: 0.96 }}
+              exit={{ opacity: 0, y: 14, scale: 0.97 }}
               transition={MOTION_EASE.springSheet}
               style={{ borderTopColor: dreamColor }}
-              className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-border border-t-[6px] bg-card p-5 text-card-foreground shadow-2xl sm:rounded-xl sm:p-6"
+              className="max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl border border-border border-t-[5px] bg-card p-5 text-card-foreground shadow-xl sm:rounded-2xl sm:p-6"
             >
             <div className="flex items-start justify-between gap-4 border-b border-border pb-4">
               <div>
-                <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Lembar Catatan Papan Cita-Cita UNO
+                <p className="font-mono text-xs font-medium text-primary">
+                  Papan Cita-Cita XII PPLG 1
                 </p>
                 <h2
                   id="new-dream-title"

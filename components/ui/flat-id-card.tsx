@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronLeft, ChevronRight, Crown, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, Crown } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type {
   LanyardMember,
@@ -9,23 +9,11 @@ import type {
 } from "@/components/ui/team-lanyard-rail";
 import { SITE_CONTENT } from "@/lib/content";
 
-const FLAT_CARD_PALETTE_16 = [
-  "bg-[#2D6366]",
-  "bg-[#A95A42]",
-  "bg-[#B5843F]",
-  "bg-[#475B78]",
-  "bg-[#4E6E52]",
-  "bg-[#7D4B5A]",
-  "bg-[#8C583A]",
-  "bg-[#38687A]",
-  "bg-[#6C7046]",
-  "bg-[#9E6B43]",
-  "bg-[#585175]",
-  "bg-[#3D6E62]",
-  "bg-[#964C4C]",
-  "bg-[#5E6B7A]",
-  "bg-[#857444]",
-  "bg-[#664E6B]",
+const FLAT_CARD_PALETTE_4 = [
+  "bg-[#0F6B72]",
+  "bg-[#183842]",
+  "bg-[#224A52]",
+  "bg-[#1E2E35]",
 ];
 
 function SilhouetteAvatar() {
@@ -161,8 +149,8 @@ export function FlatIdCardRail({
           const isSpecialFriend =
             item.team === "Pernah Bersama Kita" || item.tone === 5;
           const colorClass = isSpecialFriend
-            ? "bg-gradient-to-r from-[#8E6D2F] via-[#D8B467] to-[#8E6D2F]"
-            : FLAT_CARD_PALETTE_16[idx % FLAT_CARD_PALETTE_16.length]!;
+            ? "bg-gradient-to-r from-[#9A5B13] via-[#D99B4E] to-[#9A5B13]"
+            : FLAT_CARD_PALETTE_4[idx % FLAT_CARD_PALETTE_4.length]!;
           const showImg = Boolean(item.image) && !failedImages[item.id];
 
           return (
@@ -252,10 +240,9 @@ export function FlatIdCardRail({
                         {isSpecialFriend ? `♛ ${item.team} ❀` : item.team}
                       </p>
                     )}
-                    <div className="mt-auto w-full border-t border-dashed border-border pt-2.5 text-center">
-                      <span className="inline-flex items-center gap-1 font-mono text-[11px] tracking-widest text-muted-foreground transition-colors group-hover:text-foreground">
-                        {isSpecialFriend && <Sparkles className="size-3 text-foreground" />}
-                        <span>TAP UNTUK MEMBALIK</span>
+                    <div className="mt-auto w-full border-t border-border/70 pt-2.5 text-center">
+                      <span className="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-muted-foreground transition-colors group-hover:text-primary">
+                        <span>Ketuk untuk membalik</span>
                       </span>
                     </div>
                   </div>

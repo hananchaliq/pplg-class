@@ -1,114 +1,108 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import {
+  Newsreader,
+  Plus_Jakarta_Sans,
+  JetBrains_Mono,
   Caveat,
-  Old_Standard_TT,
-  Source_Serif_4,
-  Special_Elite,
 } from "next/font/google";
 import "./globals.css";
-import { ThemeProvider } from "@/lib/theme";
 import { VisualTierProvider } from "@/lib/visual-tier";
+import { ThemeProvider } from "@/lib/theme";
 import { SadAudioProvider } from "@/lib/sad-audio";
-import { LoadingProvider } from "@/lib/loading-context";
 import { PageFlipAudioProvider } from "@/lib/page-flip-audio";
+import { LoadingProvider } from "@/lib/loading-context";
 import { Navbar } from "@/components/layout/navbar";
 import { Footer } from "@/components/layout/footer";
-import { AmbientParticles } from "@/components/layout/ambient-particles";
-import { FilmEffectsOverlay } from "@/components/layout/film-effects-overlay";
 import { VanishingPageTransition } from "@/components/layout/vanishing-page-transition";
-import { EditorialToastProvider } from "@/components/ui/editorial-toast";
+import { ReadingProgressBar } from "@/components/layout/editorial-chrome";
 import { MotionRootProvider } from "@/components/ui/motion-primitives";
-import {
-  ReadingProgressBar,
-  ViewfinderCursor,
-} from "@/components/layout/editorial-chrome";
+import { EditorialToastProvider } from "@/components/ui/editorial-toast";
 
-const oldStandardTT = Old_Standard_TT({
+const newsreader = Newsreader({
   subsets: ["latin"],
-  weight: ["400", "700"],
   style: ["normal", "italic"],
+  variable: "--font-display-serif",
   display: "swap",
-  preload: true,
-  variable: "--font-serif",
-  adjustFontFallback: true,
 });
 
-const sourceSerif4 = Source_Serif_4({
+const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  style: ["normal", "italic"],
+  variable: "--font-body-sans",
   display: "swap",
-  preload: true,
-  variable: "--font-sans",
-  adjustFontFallback: true,
 });
 
-const specialElite = Special_Elite({
+const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
-  weight: ["400"],
+  variable: "--font-tech-mono",
   display: "swap",
-  preload: false,
-  variable: "--font-mono",
-  adjustFontFallback: true,
 });
 
 const caveat = Caveat({
   subsets: ["latin"],
-  weight: ["400", "600", "700"],
+  variable: "--font-note-hand",
   display: "swap",
-  preload: false,
-  variable: "--font-hand",
-  adjustFontFallback: true,
 });
 
-const THEME_ANTI_FOUC_SCRIPT = `(function(){try{var k="xii_pplg1_theme";var s=window.localStorage.getItem(k);var d=s==="dark"||(s!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);if(d){document.documentElement.classList.add("dark");}else{document.documentElement.classList.remove("dark");}}catch(e){}})();`;
-
 export const metadata: Metadata = {
-  title: "Ruang Kenangan XII PPLG 1 — MAKN Ende",
+  title: "XII PPLG 1 — Album Kenangan MAKN Ende (2024–2027)",
   description:
-    "Arsip digital monokrom film dan koran kenangan angkatan XII PPLG 1 (Pengembangan Perangkat Lunak dan Gim), Madrasah Aliyah Kejuruan Negeri Ende.",
-  icons: {
-    icon: [
-      { url: "/icon.svg", type: "image/svg+xml" },
-      { url: "/icon", type: "image/png" },
-    ],
-    shortcut: "/icon.svg",
-    apple: "/icon",
-  },
-  openGraph: {
-    title: "Ruang Kenangan XII PPLG 1 — MAKN Ende",
-    description:
-      "Arsip digital monokrom film dan koran kenangan angkatan XII PPLG 1, MAKN Ende.",
-    type: "website",
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Ruang Kenangan XII PPLG 1 — MAKN Ende",
-    description:
-      "Arsip digital monokrom film dan koran kenangan angkatan XII PPLG 1, MAKN Ende.",
-  },
+    "Arsip kelulusan digital, ruang 3D interaktif, buku kenangan, papan cita-cita, dan etalase karya kelas XII PPLG 1 MAKN Ende.",
+  keywords: [
+    "XII PPLG 1",
+    "MAKN Ende",
+    "Album Kenangan",
+    "Yearbook 3D",
+    "PPLG",
+    "Flores",
+    "NTT",
+  ],
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#F7F8F6" },
+    { media: "(prefers-color-scheme: dark)", color: "#0E1417" },
+  ],
 };
 
 export default function RootLayout({
   children,
-}: {
+}: Readonly<{
   children: React.ReactNode;
-}) {
+}>) {
+  const themeInitScript = `
+    (function(){
+      try {
+        var t = localStorage.getItem('xii_pplg1_theme');
+        var isDark = t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        if (isDark) {
+          document.documentElement.classList.add('dark');
+          document.documentElement.style.colorScheme = 'dark';
+        } else {
+          document.documentElement.style.colorScheme = 'light';
+        }
+      } catch(e) {}
+    })();
+  `;
+
   return (
     <html
       lang="id"
       suppressHydrationWarning
-      className={`${oldStandardTT.variable} ${sourceSerif4.variable} ${specialElite.variable} ${caveat.variable}`}
+      className={`${newsreader.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable} ${caveat.variable}`}
     >
       <head>
-        <script
-          dangerouslySetInnerHTML={{ __html: THEME_ANTI_FOUC_SCRIPT }}
-        />
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
-      <body
-        suppressHydrationWarning
-        className="min-h-screen flex flex-col bg-background text-foreground font-sans antialiased selection:bg-primary/20 selection:text-foreground"
-      >
+      <body className="min-h-screen bg-background font-sans text-foreground antialiased selection:bg-primary/20 selection:text-foreground">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-primary-foreground focus:shadow-lg"
+        >
+          Langsung ke konten utama
+        </a>
         <MotionRootProvider>
           <ThemeProvider>
             <VisualTierProvider>
@@ -117,14 +111,15 @@ export default function RootLayout({
                   <LoadingProvider>
                     <EditorialToastProvider>
                       <ReadingProgressBar />
-                      <ViewfinderCursor />
-                      <FilmEffectsOverlay />
-                      <AmbientParticles />
-                      <Navbar />
-                      <main className="flex-1">
-                        <VanishingPageTransition>{children}</VanishingPageTransition>
-                      </main>
-                      <Footer />
+                      <div className="relative flex min-h-screen flex-col">
+                        <Navbar />
+                        <main id="main-content" className="relative flex-1">
+                          <VanishingPageTransition>
+                            {children}
+                          </VanishingPageTransition>
+                        </main>
+                        <Footer />
+                      </div>
                     </EditorialToastProvider>
                   </LoadingProvider>
                 </PageFlipAudioProvider>

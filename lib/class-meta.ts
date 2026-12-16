@@ -91,29 +91,29 @@ function resolveCssFontVar(varName: string, fallbackFamily: string): string {
 
 export function getAlbumDisplayFont(): string {
   return resolveCssFontVar(
-    "--font-serif",
-    `"Old Standard TT", Georgia, serif`
+    "--font-display-serif",
+    `"Newsreader", Georgia, serif`
   );
 }
 
 export function getAlbumBodyFont(): string {
   return resolveCssFontVar(
-    "--font-sans",
-    `"Source Serif 4", Georgia, serif`
+    "--font-body-sans",
+    `"Plus Jakarta Sans", system-ui, sans-serif`
   );
 }
 
 export function getAlbumArsipFont(): string {
   return resolveCssFontVar(
-    "--font-mono",
-    `"Special Elite", "Courier New", monospace`
+    "--font-tech-mono",
+    `"JetBrains Mono", ui-monospace, monospace`
   );
 }
 
 export function getAlbumTulisFont(): string {
   return resolveCssFontVar(
-    "--font-hand",
-    `"Caveat", "Old Standard TT", cursive, serif`
+    "--font-note-hand",
+    `"Caveat", Georgia, cursive`
   );
 }
 
